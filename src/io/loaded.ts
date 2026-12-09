@@ -5,10 +5,10 @@ import { SKILL_FILE } from "../core/discover.ts";
 import type { InstalledPlugin } from "../core/installed.ts";
 import type { Elsewhere, InstalledWithSkills, Origin, SkillsDirPlugin, StandaloneSkill } from "../core/loaded.ts";
 import { isValidName } from "../core/names.ts";
-import { MARKER_FILE } from "../core/output.ts";
 import { listInstalledPlugins } from "./claude.ts";
 import { errorMessage } from "../errors.ts";
 import { pathExists } from "./files.ts";
+import { readOwner } from "./owned.ts";
 
 const PLUGIN_MANIFEST = path.join(".claude-plugin", "plugin.json");
 const SKLLZ_WORKING = /^\..+\.skllz-(staging|previous)$/;
@@ -58,7 +58,7 @@ const inspect = async (root: string, name: string): Promise<Found> => {
 };
 
 const inspectEntry = async (dir: string, name: string): Promise<Found> => {
-  if (SKLLZ_WORKING.test(name) || (await pathExists(path.join(dir, MARKER_FILE)))) return NOTHING;
+  if (SKLLZ_WORKING.test(name) || (await readOwner(dir)).kind === "ours") return NOTHING;
   if (await pathExists(path.join(dir, PLUGIN_MANIFEST)))
     return { ...NOTHING, skillsDirPlugins: [{ name, skills: await skillsUnder(dir) }] };
   if (!(await pathExists(path.join(dir, SKILL_FILE)))) return NOTHING;

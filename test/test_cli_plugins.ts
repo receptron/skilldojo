@@ -36,6 +36,12 @@ const linksWork = (() => {
     put(path.join(root, "elsewhere", "linked", "SKILL.md"));
     mkdirSync(skillsRoot, { recursive: true });
     symlinkSync(path.join(root, "elsewhere", "linked"), path.join(skillsRoot, "linked"), "dir");
+    mkdirSync(path.join(skillsRoot, "fake-mine"));
+    symlinkSync(
+      path.join(root, "elsewhere", "marker.json"),
+      path.join(skillsRoot, "fake-mine", ".skllz-output.json"),
+      "file",
+    );
     return true;
   } catch {
     return false;
@@ -47,7 +53,11 @@ before(() => {
   put(path.join(skillsRoot, "not-a-skill", "README.md"));
   put(path.join(skillsRoot, "theirs", ".claude-plugin", "plugin.json"), "{}");
   put(path.join(skillsRoot, "theirs", "skills", "inner", "SKILL.md"));
-  put(path.join(skillsRoot, "mine", ".skllz-output.json"), "{}");
+  put(path.join(skillsRoot, "theirs", "skills", "ui-review", "SKILL.md"));
+  put(path.join(skillsRoot, "fake-mine", "SKILL.md"));
+  put(path.join(root, "elsewhere", "marker.json"), JSON.stringify({ version: 1, plugin: "x", copies: [] }));
+  put(path.join(skillsRoot, "mine", ".skllz-output.json"), JSON.stringify({ version: 1, plugin: "mine", copies: [] }));
+  put(path.join(skillsRoot, "mine", ".claude-plugin", "plugin.json"), "{}");
   put(path.join(skillsRoot, "mine", "skills", "ui-review", "SKILL.md"));
   put(path.join(skillsRoot, ".mine.skllz-staging", "SKILL.md"));
   put(path.join(installPath, "skills", "ui-review", "SKILL.md"));
@@ -66,10 +76,11 @@ before(() => {
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
-test("the standalone folder: plain and linked skills, other plugins; skllz's own folders skipped", async () => {
+test("the standalone folder: plain and linked skills, other plugins; only skllz's real marker skips a folder", async () => {
   const found = await scanSkillsRoot(skillsRoot);
-  assert.deepEqual(found.skillsDirPlugins, [{ name: "theirs", skills: ["inner"] }]);
+  assert.deepEqual(found.skillsDirPlugins, [{ name: "theirs", skills: ["inner", "ui-review"] }]);
   const expected = [
+    { name: "fake-mine", origin: { kind: "folder" } },
     ...(linksWork
       ? [{ name: "linked", origin: { kind: "link", target: path.join(root, "elsewhere", "linked") } }]
       : []),
@@ -95,7 +106,7 @@ test("plugins lists what else loads and the names it shares", async () => {
   assert.equal(shown.code, 0, shown.stderr);
   assert.match(shown.stdout, /installed plugins:\n {2}\[x\] centaur@m {2}user, 1 skill\(s\)/);
   assert.match(shown.stdout, /built-in plugins:\n {2}\[ \] cc-plugin-easel@builtin/);
-  assert.match(shown.stdout, /other plugin in .*: theirs \(1 skill\(s\)\)/);
+  assert.match(shown.stdout, /other plugin in .*: theirs \(2 skill\(s\)\)/);
   assert.match(shown.stderr, /ui-review is also loaded from plugin centaur@m; "claude plugin disable centaur@m"/);
   assert.match(shown.stderr, /plain is also loaded from the standalone skill/);
   const json = JSON.parse((await skllz("plugins", "--json")).stdout);
@@ -104,12 +115,12 @@ test("plugins lists what else loads and the names it shares", async () => {
     { id: "centaur@m", enabled: true, scope: "user", builtIn: false, skills: ["ui-review"] },
     { id: "cc-plugin-easel@builtin", enabled: false, scope: "user", builtIn: true, skills: [] },
   ]);
-  assert.deepEqual(json.skillsDirPlugins, [{ name: "theirs", skills: ["inner"] }]);
+  assert.deepEqual(json.skillsDirPlugins, [{ name: "theirs", skills: ["inner", "ui-review"] }]);
   assert.deepEqual(
     json.standalone.find((skill: { name: string }) => skill.name === "plain"),
     { name: "plain", origin: { kind: "folder" } },
   );
-  assert.equal(json.shared.length, 2);
+  assert.equal(json.shared.length, 3);
   assert.deepEqual(json.warnings, json.shared);
 });
 
@@ -118,7 +129,19 @@ test("status does not call claude, and still warns about a standalone skill of t
   const status = await skllz("status");
   assert.equal(status.code, 0, status.stderr);
   assert.match(status.stderr, /plain is also loaded from the standalone skill/);
+  assert.match(status.stderr, /ui-review is also loaded from plugin theirs@skills-dir/);
   assert.doesNotMatch(status.stderr, /centaur@m|claude plugin list/);
+});
+
+test("when claude fails, plugins gives the reason and still shows the folder", async () => {
+  const failing = path.join(root, "failing-cli-bin");
+  fakeClaude(failing, "Not logged in", 1);
+  const { skllz } = cliIn(home, { PATH: failing, CLAUDE_CONFIG_DIR: configDir });
+  const shown = await skllz("plugins");
+  assert.equal(shown.code, 0, shown.stderr);
+  assert.match(shown.stderr, /cannot list the installed plugins/);
+  assert.match(shown.stdout, /standalone skills in /);
+  assert.doesNotMatch(shown.stdout, /installed plugins:/);
 });
 
 test("without claude, plugins says so and still shows the standalone folder", async () => {
