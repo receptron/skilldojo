@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import { after, test } from "node:test";
+import { runSession, saveUnchanged, type Session } from "../src/commands/tui.ts";
+import type { Config } from "../src/core/config.ts";
+import { initialState, type KeyPress } from "../src/core/tui.ts";
+import { loadConfig, saveConfig } from "../src/io/config-store.ts";
+import { openScreen } from "../src/io/terminal.ts";
+import { cliIn } from "./cli-harness.ts";
+import { configWith, source } from "./helpers.ts";
+
+const root = mkdtempSync(path.join(tmpdir(), "skllz-tui-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+const sample = (): Config =>
+  configWith({ b: source({ skills: { x: { enabled: true } }, lastScan: { x: "1", y: "2" } }) });
+
+const scripted = (presses: KeyPress[], save: Session["save"]) => {
+  const frames: string[][] = [];
+  const remaining = [...presses];
+  const session: Session = {
+    screen: {
+      size: () => ({ rows: 20, columns: 80 }),
+      draw: (lines) => frames.push([...lines]),
+      nextKey: async () => remaining.shift() ?? { name: "c", ctrl: true },
+    },
+    save,
+  };
+  return { session, frames };
+};
+
+test("a session draws after every key, saves on s, and ends on q", async () => {
+  const saves: Config[] = [];
+  const { session, frames } = scripted(
+    [{ name: "open" }, { name: "right" }, { name: "down" }, { name: "space" }, { name: "s" }, { name: "q" }],
+    async (config) => {
+      saves.push(config);
+    },
+  );
+  const end = await runSession(initialState(sample()), session);
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0]?.sources.b?.skills.x?.enabled, false);
+  assert.deepEqual(end.saved, saves[0]);
+  assert.equal(frames.length, 6);
+  assert.match(frames.at(-1)?.at(-1) ?? "", /saved; run "skllz apply"/);
+});
+
+test("a failed save is shown and the changes stay unsaved", async () => {
+  const { session, frames } = scripted([{ name: "space" }, { name: "s" }, { name: "q" }, { name: "q" }], async () => {
+    throw new Error("disk full");
+  });
+  const end = await runSession(initialState(sample()), session);
+  assert.notDeepEqual(end.config, end.saved);
+  assert.ok(frames.some((frame) => frame.at(-1) === "not saved: disk full"));
+});
+
+test("saving refuses when the configuration on disk is no longer what was read", async () => {
+  const home = path.join(root, "home-changed");
+  await saveConfig(home, sample());
+  const start = await loadConfig(home);
+  const edited = configWith({ b: source({ skills: { x: { enabled: false } }, lastScan: { x: "1", y: "2" } }) });
+  const save = saveUnchanged(home);
+  await save(edited, start);
+  assert.deepEqual(await loadConfig(home), edited);
+  await assert.rejects(save(sample(), start), /the configuration changed on disk since it was read here/);
+  assert.deepEqual(await loadConfig(home), edited);
+});
+
+test("saving takes the skllz lock", async () => {
+  const home = path.join(root, "home-locked");
+  await saveConfig(home, sample());
+  writeFileSync(path.join(home, "lock"), `${process.pid}\n`);
+  await assert.rejects(saveUnchanged(home)(configWith({}), await loadConfig(home)), /another skllz is running/);
+  rmSync(path.join(home, "lock"));
+});
+
+const fakeTerminal = () => {
+  const rawModes: boolean[] = [];
+  const input = Object.assign(new PassThrough(), {
+    setRawMode(mode: boolean) {
+      rawModes.push(mode);
+      return this;
+    },
+  });
+  const written: string[] = [];
+  const output = Object.assign(new PassThrough(), { rows: 10, columns: 40 });
+  output.on("data", (chunk: Buffer) => written.push(chunk.toString()));
+  return { input, output, written, rawModes };
+};
+
+test("the screen reads keys, redraws on resize, and puts the terminal back once on close", async () => {
+  const { input, output, written, rawModes } = fakeTerminal();
+  const screen = openScreen(input, output);
+  assert.deepEqual(rawModes, [true]);
+  assert.deepEqual(screen.size(), { rows: 10, columns: 40 });
+  Object.assign(output, { rows: 0, columns: undefined });
+  assert.deepEqual(screen.size(), { rows: 24, columns: 80 });
+  input.write("j");
+  assert.equal((await screen.nextKey()).name, "j");
+  const waiting = screen.nextKey();
+  output.emit("resize");
+  assert.equal((await waiting).name, "resize");
+  screen.draw(["one", "two"]);
+  screen.close();
+  screen.close();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rawModes, [true, false]);
+  const all = written.join("");
+  assert.ok(all.startsWith("\x1b[?1049h"));
+  assert.ok(all.includes("one\r\ntwo"));
+  assert.ok(all.endsWith("\x1b[?25h\x1b[?1049l"));
+  assert.equal(all.split("\x1b[?1049l").length, 2);
+  assert.equal(input.listenerCount("keypress"), 0);
+  assert.equal(output.listenerCount("resize"), 0);
+});
+
+test("skllz tui refuses without a terminal, and with --json", async () => {
+  const home = path.join(root, "cli");
+  const { skllz, json } = cliIn(home);
+  const plain = await skllz("tui");
+  assert.equal(plain.code, 1);
+  assert.match(plain.stderr, /skllz tui needs a terminal/);
+  assert.deepEqual(await json("tui"), { error: 'skllz tui is interactive; "skllz list --json" gives the same tree' });
+  assert.ok(!existsSync(path.join(home, ".skllz", "config.json")));
+});
