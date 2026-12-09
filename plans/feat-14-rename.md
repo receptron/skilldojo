@@ -14,7 +14,7 @@ Decided with the user: a command of its own with `--reset`, and a name already w
 - The new name must match the skill-name rule.
 - A skill's written name is `as` if set, else its own name; only skills in the source's last scan are written.
 - If another skill that is **on** is written under the new name, refuse and name it. If only skills that are off are, rename and warn with their names: switching one on later makes `apply` stop.
-- Names are compared exactly, as `apply` compares them.
+- Names are compared as `apply` compares folder names (`outputKey`: Unicode NFC, case ignored), so a name differing only in case is a clash.
 
 ## Not in scope
 

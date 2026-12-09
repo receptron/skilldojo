@@ -1,4 +1,5 @@
 import { withSource, type Config, type Source } from "./config.ts";
+import { outputKey } from "./manifest.ts";
 import { isValidName, NAME_RULE, own } from "./names.ts";
 import { fail, ok, type Result } from "./result.ts";
 import { knownSkill, sourceNamed, type Target } from "./toggle.ts";
@@ -18,7 +19,7 @@ const writtenBy = (sourceName: string, source: Source): Written[] =>
 const othersWriting = (config: Config, key: string, name: string): Written[] =>
   Object.entries(config.sources)
     .flatMap(([sourceName, source]) => writtenBy(sourceName, source))
-    .filter((written) => written.key !== key && written.name === name)
+    .filter((written) => written.key !== key && outputKey(written.name) === outputKey(name))
     .sort((a, b) => a.key.localeCompare(b.key));
 
 const keysOf = (written: readonly Written[]): string => written.map((item) => item.key).join(", ");

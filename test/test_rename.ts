@@ -57,6 +57,13 @@ test("a name another skill that is on is written under is refused, naming it", (
   assert.match(refused(config, "a", "x", "bx"), /"bx" is already the name of b\/x, which is on/);
 });
 
+test("names are compared as apply compares folder names: case and Unicode form do not matter", () => {
+  const config = sample();
+  assert.match(refused(config, "a", "y", "X"), /"X" is already the name of a\/x, which is on/);
+  assert.match(refused(config, "a", "y", "BX"), /b\/x, which is on/);
+  assert.deepEqual(renamed(config, "a", "x", "W").sharedWithOff, ["b/w"]);
+});
+
 test("a name only skills that are off are written under is allowed, and they are named", () => {
   const config = sample();
   assert.deepEqual(renamed(config, "a", "x", "y").sharedWithOff, ["a/y"]);
