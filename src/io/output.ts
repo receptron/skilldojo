@@ -62,7 +62,10 @@ export const recoverOutput = async (outDir: string): Promise<string[]> => {
   if (owner.kind === "absent") return [];
   if (owner.kind === "foreign")
     throw new SkllzError(`${previous} exists and was not written by skllz; move it away and run again`);
-  if (await pathExists(outDir)) {
+  const current = await readOutputOwner(outDir);
+  if (current.kind === "foreign")
+    throw new SkllzError(`${outDir} exists and was not written by skllz; refusing to replace it`);
+  if (current.kind === "ours") {
     await removeIfOurs(previous);
     return [];
   }

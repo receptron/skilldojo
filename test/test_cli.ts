@@ -142,6 +142,19 @@ test("an apply killed between its two renames is reported by a dry run and recov
   assert.ok(!existsSync(siblingOf("previous")) && !existsSync(siblingOf("staging")));
 });
 
+test("a foreign folder at the output keeps the previous plugin of an interrupted apply", async () => {
+  renameSync(outDir, siblingOf("previous"));
+  mkdirSync(outDir);
+  writeFileSync(path.join(outDir, "mine.txt"), "keep");
+  const refused = await skllz("apply");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /was not written by skllz/);
+  assert.ok(existsSync(path.join(siblingOf("previous"), "skills", "alpha", "SKILL.md")));
+  rmSync(outDir, { recursive: true });
+  assert.equal((await skllz("apply")).code, 0);
+  assert.ok(existsSync(path.join(outDir, "skills", "alpha", "SKILL.md")) && !existsSync(siblingOf("previous")));
+});
+
 test("a folder of the user's at a working folder's name is never deleted", async () => {
   mkdirSync(siblingOf("staging"));
   writeFileSync(path.join(siblingOf("staging"), "mine.txt"), "keep");
