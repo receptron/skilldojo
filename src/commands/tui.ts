@@ -12,21 +12,26 @@ import {
   type Effect,
   type TuiState,
 } from "../core/tui.ts";
+import type { ApplyPlan } from "../core/plan.ts";
 import { previewPanel, resultPanel, type ApplyOutcome } from "../core/tui-panel.ts";
 import { SkllzError, errorMessage } from "../errors.ts";
 import { loadConfig, saveConfig } from "../io/config-store.ts";
 import { withLock } from "../io/lock.ts";
 import { scanAllSources } from "../io/scan.ts";
 import { openScreen, type Screen } from "../io/terminal.ts";
-import { apply } from "./apply.ts";
-import { output, type Command, type CommandOutput } from "./context.ts";
+import { prepareApply, previewOutput, writePrepared } from "./apply.ts";
+import { output, type Command, type CommandOutput, type Context } from "./context.ts";
 
 export type Session = {
-  screen: Pick<Screen, "size" | "draw" | "nextKey">;
+  screen: Pick<Screen, "size" | "draw" | "nextKey" | "drop">;
   save(config: Config, expected: Config): Promise<void>;
-  preview(): Promise<ApplyOutcome>;
-  apply(expected: Config): Promise<ApplyOutcome>;
+  preview(): Promise<Previewed>;
+  apply(expected: Config, plan: ApplyPlan): Promise<ApplyOutcome>;
 };
+
+export type Previewed = { outcome: ApplyOutcome; plan: ApplyPlan | null };
+
+const SOURCES_CHANGED = "what apply would write changed since it was shown (a source changed); press a to look again";
 
 const CHANGED_ON_DISK =
   "the configuration changed on disk since it was read here (another skllz ran); quit and run skllz tui again";
@@ -50,11 +55,15 @@ const saveIn = async (state: TuiState, session: Session): Promise<TuiState> => {
 
 const previewIn = async (state: TuiState, session: Session): Promise<TuiState> => {
   const saved = isDirty(state) ? await saveIn(state, session) : state;
-  return isDirty(saved) ? saved : { ...saved, panel: previewPanel(await session.preview()) };
+  if (isDirty(saved)) return saved;
+  const { outcome, plan } = await session.preview();
+  return { ...saved, panel: previewPanel(outcome, plan) };
 };
 
 const appliedIn = async (state: TuiState, session: Session): Promise<TuiState> => {
-  const outcome = await session.apply(state.saved);
+  const plan = state.panel?.kind === "preview" ? state.panel.plan : null;
+  if (plan === null) return state;
+  const outcome = await session.apply(state.saved, plan);
   return { ...state, panel: resultPanel(outcome), applied: outcome.ok ? state.saved : state.applied };
 };
 
@@ -73,7 +82,10 @@ export const runSession = async (before: TuiState, session: Session): Promise<Tu
   if (key === null) return runSession(state, session);
   const next = step(state, key);
   if (next.effect === "exit") return next.state;
-  return runSession(await performed(next.state, next.effect, session), session);
+  if (next.effect === "none") return runSession(next.state, session);
+  const after = await performed(next.state, next.effect, session);
+  session.screen.drop();
+  return runSession(after, session);
 };
 
 export const summary = (start: Config, end: TuiState): string[] => {
@@ -97,14 +109,31 @@ const outcomeOf = async (run: () => Promise<CommandOutput>): Promise<ApplyOutcom
   }
 };
 
-const applyIn = (home: string, dryRun: boolean): Promise<CommandOutput> =>
-  apply({ home, options: { json: false, yes: false, dryRun, reset: false } }, []);
+const viewContext = (home: string, dryRun: boolean): Context => ({
+  home,
+  options: { json: false, yes: false, dryRun, reset: false },
+});
 
-export const applyUnchanged = (home: string, expected: Config): Promise<ApplyOutcome> =>
-  outcomeOf(async () => {
-    if (!isDeepStrictEqual(await loadConfig(home), expected)) throw new SkllzError(CHANGED_ON_DISK);
-    return applyIn(home, false);
-  });
+export const previewForView = async (home: string): Promise<Previewed> => {
+  try {
+    const prepared = await withLock(home, async () => prepareApply(viewContext(home, true), await loadConfig(home)));
+    const { lines, warnings, notes } = previewOutput(prepared);
+    return { outcome: { ok: true, lines, warnings, notes }, plan: prepared.plan };
+  } catch (error) {
+    return { outcome: { ok: false, error: messageOf(error) }, plan: null };
+  }
+};
+
+export const applyUnchanged = (home: string, expected: Config, plan: ApplyPlan): Promise<ApplyOutcome> =>
+  outcomeOf(() =>
+    withLock(home, async () => {
+      const config = await loadConfig(home);
+      if (!isDeepStrictEqual(config, expected)) throw new SkllzError(CHANGED_ON_DISK);
+      const prepared = await prepareApply(viewContext(home, false), config);
+      if (!isDeepStrictEqual(prepared.plan, plan)) throw new SkllzError(SOURCES_CHANGED);
+      return writePrepared(viewContext(home, false), prepared);
+    }),
+  );
 
 const inTerminal = async (home: string, start: Config): Promise<TuiState> => {
   const { scanned, unreadable } = await scanAllSources(home, start);
@@ -113,8 +142,8 @@ const inTerminal = async (home: string, start: Config): Promise<TuiState> => {
     return await runSession(initialState(start, scanned, unreadableMessage(unreadable)), {
       screen,
       save: saveUnchanged(home),
-      preview: () => outcomeOf(() => applyIn(home, true)),
-      apply: (expected) => applyUnchanged(home, expected),
+      preview: () => previewForView(home),
+      apply: (expected, plan) => applyUnchanged(home, expected, plan),
     });
   } finally {
     screen.close();

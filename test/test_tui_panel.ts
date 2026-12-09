@@ -8,6 +8,7 @@ import {
   type ApplyOutcome,
   type Panel,
 } from "../src/core/tui-panel.ts";
+import { buildPlan } from "../src/core/plan.ts";
 import { initialState, keyOf, render, step, type Key, type TuiState } from "../src/core/tui.ts";
 import { configWith, source } from "./helpers.ts";
 
@@ -17,6 +18,7 @@ const OK: ApplyOutcome = {
   warnings: ["w1"],
   notes: ["n1"],
 };
+const PLAN = buildPlan(configWith({}), []);
 const base = (): TuiState =>
   initialState(configWith({ s: source({ skills: { a: { enabled: true } }, lastScan: { a: "1" } }) }));
 const withPanel = (panel: Panel): TuiState => ({ ...base(), panel });
@@ -30,17 +32,17 @@ test("a and y are keys, and a key with no action of its own closes a panel and c
 });
 
 test("the preview puts the summary first, then warnings and notes, then what is written", () => {
-  assert.deepEqual(previewPanel(OK), {
+  assert.deepEqual(previewPanel(OK, PLAN), {
     kind: "preview",
-    canApply: true,
+    plan: PLAN,
     lines: ["would write 2 skill(s) to /out", "warning: w1", "note: n1", "  a  <- s/a", "  b  <- s/b"],
   });
-  assert.deepEqual(previewPanel({ ok: false, error: "one\ntwo" }), {
+  assert.deepEqual(previewPanel({ ok: false, error: "one\ntwo" }, null), {
     kind: "preview",
-    canApply: false,
+    plan: null,
     lines: ["apply would stop; nothing is written:", "one", "two"],
   });
-  assert.deepEqual(previewPanel({ ok: true, lines: [], warnings: [], notes: [] }).lines, [""]);
+  assert.deepEqual(previewPanel({ ok: true, lines: [], warnings: [], notes: [] }, null).lines, [""]);
 });
 
 test("the result shows what apply said, or why nothing was written", () => {
@@ -52,8 +54,8 @@ test("the result shows what apply said, or why nothing was written", () => {
 });
 
 test("only a preview apply can go ahead with offers y", () => {
-  assert.match(panelHint(previewPanel(OK)), /^y writes the plugin/);
-  assert.equal(panelHint(previewPanel({ ok: false, error: "x" })), "any key goes back");
+  assert.match(panelHint(previewPanel(OK, PLAN)), /^y writes the plugin/);
+  assert.equal(panelHint(previewPanel({ ok: false, error: "x" }, null)), "any key goes back");
   assert.equal(panelHint(resultPanel({ ok: false, error: "x" })), "any key goes back");
 });
 
@@ -67,7 +69,7 @@ test("a long panel is cut to the height with a line saying how much is left", ()
 test("a asks for a preview; in the preview y asks to apply and any other key goes back without writing", () => {
   assert.equal(step(base(), "apply").effect, "preview");
   assert.equal(step(base(), "confirm").effect, "none");
-  const preview = withPanel(previewPanel(OK));
+  const preview = withPanel(previewPanel(OK, PLAN));
   assert.equal(step(preview, "confirm").effect, "apply");
   const keys: Key[] = ["quit", "save", "toggle", "down", "apply", "open", "other"];
   keys.forEach((key) => {
@@ -81,7 +83,7 @@ test("a asks for a preview; in the preview y asks to apply and any other key goe
 });
 
 test("a preview that would stop, and a result, go back on any key, y included", () => {
-  [previewPanel({ ok: false, error: "x" }), resultPanel(OK)].forEach((panel) => {
+  [previewPanel({ ok: false, error: "x" }, null), resultPanel(OK)].forEach((panel) => {
     const back = step(withPanel(panel), "confirm");
     assert.equal(back.effect, "none");
     assert.equal(back.state.panel, null);
@@ -90,10 +92,10 @@ test("a preview that would stop, and a result, go back on any key, y included", 
 });
 
 test("a panel is drawn with the header, its title, its lines and the hint, within the terminal", () => {
-  const state = withPanel(previewPanel(OK));
+  const state = withPanel(previewPanel(OK, PLAN));
   const lines = render(state, { rows: 20, columns: 80 });
   assert.equal(lines[1], "what skllz apply would write");
-  assert.deepEqual(lines.slice(2, -1), previewPanel(OK).lines);
+  assert.deepEqual(lines.slice(2, -1), previewPanel(OK, PLAN).lines);
   assert.match(lines.at(-1) ?? "", /^y writes the plugin/);
   [1, 3, 5].forEach((rows) => assert.ok(render(state, { rows, columns: 10 }).length <= rows, String(rows)));
   render(state, { rows: 20, columns: 10 }).forEach((line) => assert.ok([...line].length <= 10, line));

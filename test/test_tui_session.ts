@@ -4,11 +4,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { after, test } from "node:test";
-import { applyUnchanged, runSession, saveUnchanged, summary, type Session } from "../src/commands/tui.ts";
+import { buildPlan } from "../src/core/plan.ts";
+import {
+  applyUnchanged,
+  previewForView,
+  runSession,
+  saveUnchanged,
+  summary,
+  type Previewed,
+  type Session,
+} from "../src/commands/tui.ts";
 import type { Config } from "../src/core/config.ts";
 import type { ApplyOutcome } from "../src/core/tui-panel.ts";
 import { initialState, type KeyPress } from "../src/core/tui.ts";
 import { loadConfig, saveConfig } from "../src/io/config-store.ts";
+import { withLock } from "../src/io/lock.ts";
 import { isReadFailure, scanAllSources, scanEnabledSources } from "../src/io/scan.ts";
 import { SkllzError } from "../src/errors.ts";
 import { openScreen } from "../src/io/terminal.ts";
@@ -23,7 +33,7 @@ const sample = (): Config =>
 
 const MAX_EXTRA_KEYS = 2;
 
-const NOT_EXPECTED = async (): Promise<ApplyOutcome> => {
+const NOT_EXPECTED = async (): Promise<never> => {
   throw new Error("not expected in this test");
 };
 
@@ -35,6 +45,7 @@ const scripted = (
   const frames: string[][] = [];
   const remaining = [...presses];
   const extra = { count: 0 };
+  const dropped = { count: 0 };
   const session: Session = {
     screen: {
       size: () => ({ rows: 20, columns: 80 }),
@@ -45,12 +56,15 @@ const scripted = (
         if (extra.count++ > MAX_EXTRA_KEYS) throw new Error("the session did not end when the script ran out");
         return { name: "c", ctrl: true };
       },
+      drop: () => {
+        dropped.count++;
+      },
     },
     save,
     preview: applying.preview ?? NOT_EXPECTED,
     apply: applying.apply ?? NOT_EXPECTED,
   };
-  return { session, frames };
+  return { session, frames, dropped };
 };
 
 test("a session draws after every key, saves on s, and ends on q", async () => {
@@ -231,6 +245,8 @@ const WROTE: ApplyOutcome = {
   warnings: [],
   notes: [],
 };
+const PLAN = buildPlan(sample(), []);
+const previewOf = (outcome: ApplyOutcome): Previewed => ({ outcome, plan: outcome.ok ? PLAN : null });
 const WOULD: ApplyOutcome = {
   ok: true,
   lines: ["would write 1 skill(s) to /out", "  x  <- b/x"],
@@ -248,9 +264,10 @@ test("a saves unsaved changes, shows what apply would write, and y writes it wit
     {
       preview: async () => {
         calls.push("preview");
-        return WOULD;
+        return previewOf(WOULD);
       },
-      apply: async (expected) => {
+      apply: async (expected, plan) => {
+        assert.equal(plan, PLAN);
         calls.push(`apply ${expected.sources.b?.enabled}`);
         return WROTE;
       },
@@ -271,7 +288,9 @@ test("a saves unsaved changes, shows what apply would write, and y writes it wit
 });
 
 test("leaving the preview writes nothing; a failed save shows no preview", async () => {
-  const back = scripted([{ name: "a" }, { name: "q" }, { name: "q" }], async () => {}, { preview: async () => WOULD });
+  const back = scripted([{ name: "a" }, { name: "q" }, { name: "q" }], async () => {}, {
+    preview: async () => previewOf(WOULD),
+  });
   const end = await runSession(initialState(sample()), back.session);
   assert.ok(back.frames.some((frame) => frame.at(-1) === "nothing written"));
   assert.equal(end.panel, null);
@@ -284,7 +303,7 @@ test("leaving the preview writes nothing; a failed save shows no preview", async
 
 test("when apply would stop, the reasons are shown and y does not write", async () => {
   const { session, frames } = scripted([{ name: "a" }, { name: "y" }, { name: "q" }], async () => {}, {
-    preview: async () => ({ ok: false, error: "two skills would share a name: x (a/x, b/x)" }),
+    preview: async () => previewOf({ ok: false, error: "two skills would share a name: x (a/x, b/x)" }),
   });
   await runSession(initialState(sample()), session);
   const shown = frames[1] ?? [];
@@ -308,10 +327,22 @@ test("applying from the view writes the plugin, and refuses if the configuration
   };
   await saveConfig(home, config);
   const saved = await loadConfig(home);
-  const changed = await applyUnchanged(home, { ...saved, sources: {} });
+  const previewed = await previewForView(home);
+  assert.ok(previewed.outcome.ok);
+  assert.ok(previewed.plan !== null);
+  const changed = await applyUnchanged(home, { ...saved, sources: {} }, previewed.plan);
   assert.equal(changed.ok, false);
   assert.ok(!existsSync(outDir));
-  const wrote = await applyUnchanged(home, saved);
+  writeFileSync(path.join(folder, "skills", "s1", "SKILL.md"), "# s1 changed\n");
+  const moved = await applyUnchanged(home, saved, previewed.plan);
+  assert.ok(!moved.ok && moved.error.startsWith("what apply would write changed"), JSON.stringify(moved));
+  assert.ok(!existsSync(outDir));
+  const again = await previewForView(home);
+  assert.ok(again.plan !== null);
+  const busy = await withLock(home, () => applyUnchanged(home, saved, again.plan ?? PLAN));
+  assert.ok(!busy.ok && busy.error.startsWith("another skllz is running"), JSON.stringify(busy));
+  assert.ok(!existsSync(outDir));
+  const wrote = await applyUnchanged(home, saved, again.plan);
   assert.ok(wrote.ok, wrote.ok ? "" : wrote.error);
   assert.match(wrote.lines[0] ?? "", /^wrote 1 skill\(s\)/);
   assert.ok(existsSync(path.join(outDir, "skills", "s1", "SKILL.md")));
@@ -324,7 +355,7 @@ test("the line printed on quitting says whether changes were saved and whether t
       start,
       await runSession(
         initialState(start),
-        scripted(presses, async () => {}, { preview: async () => WOULD, apply: async () => wrote }).session,
+        scripted(presses, async () => {}, { preview: async () => previewOf(WOULD), apply: async () => wrote }).session,
       ),
     );
   assert.deepEqual(await run([{ name: "q" }]), []);
@@ -359,4 +390,20 @@ test("the line printed on quitting says whether changes were saved and whether t
     }),
     ['saved; run "skllz apply" to write the plugin'],
   );
+});
+
+test("keys pressed while saving, previewing or applying are dropped, so a y typed early does not confirm", async () => {
+  const { session, dropped } = scripted([{ name: "a" }, { name: "x" }, { name: "q" }], async () => {}, {
+    preview: async () => previewOf(WOULD),
+  });
+  await runSession(initialState(sample()), session);
+  assert.equal(dropped.count, 1);
+});
+
+test("y does nothing on a preview that has no plan", async () => {
+  const { session } = scripted([{ name: "a" }, { name: "y" }, { name: "q" }], async () => {}, {
+    preview: async () => ({ outcome: WOULD, plan: null }),
+  });
+  const end = await runSession(initialState(sample()), session);
+  assert.equal(end.applied, null);
 });

@@ -8,6 +8,7 @@ export type Screen = {
   size(): Size;
   draw(lines: readonly string[]): void;
   nextKey(): Promise<KeyPress>;
+  drop(): void;
   close(): void;
 };
 
@@ -92,6 +93,7 @@ export const openScreen = (input: TerminalInput, output: TerminalOutput): Screen
     }),
     draw: (lines) => output.write(`${HOME_AND_CLEAR}${lines.join("\r\n")}`),
     nextKey: () => nextFrom(queue),
+    drop: () => queue.pressed.splice(0),
     close,
   };
 };

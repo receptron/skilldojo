@@ -1,10 +1,11 @@
+import type { Config } from "../core/config.ts";
 import { loadConfig } from "../io/config-store.ts";
 import { withLock } from "../io/lock.ts";
 import { pendingRecovery, recoverOutput, writeOutput } from "../io/output.ts";
 import { readOwner } from "../io/owned.ts";
 import { outputDir } from "../io/paths.ts";
 import { SkllzError } from "../errors.ts";
-import { output, type Command } from "./context.ts";
+import { output, type Command, type CommandOutput, type Context } from "./context.ts";
 import type { ApplyPlan, Collision, FileCopy } from "../core/plan.ts";
 import { currentPlan, planWarnings, rootOf } from "./plan.ts";
 
@@ -42,8 +43,9 @@ const planLines = (plan: ApplyPlan): string[] => [
 const written = (plan: ApplyPlan): string =>
   `${plan.copies.length} skill(s)${plan.files.length === 0 ? "" : ` and ${plan.files.length} file(s)`}`;
 
-const applyLocked: Command = async (context) => {
-  const config = await loadConfig(context.home);
+export type PreparedApply = { config: Config; plan: ApplyPlan; outDir: string; warnings: string[]; notes: string[] };
+
+export const prepareApply = async (context: Context, config: Config): Promise<PreparedApply> => {
   const plan = await currentPlan(context.home, config);
   const blockers = blockersOf(plan);
   if (blockers.length > 0) throw new SkllzError(blockers.join("\n"));
@@ -54,12 +56,39 @@ const applyLocked: Command = async (context) => {
     throw new SkllzError(`${outDir} exists and was not written by skllz; refusing to replace it`);
   const warnings = [...recovered, ...(context.options.yes ? [] : await planWarnings(config, plan, true))];
   const notes = context.options.yes ? [] : plan.notes;
-  const data = { plugin: config.plugin.name, outDir, dryRun: context.options.dryRun, plan };
-  if (context.options.dryRun)
-    return output(data, [`would write ${written(plan)} to ${outDir}`, ...planLines(plan)], warnings, notes);
+  return { config, plan, outDir, warnings, notes };
+};
+
+const dataOf = (prepared: PreparedApply, dryRun: boolean) => ({
+  plugin: prepared.config.plugin.name,
+  outDir: prepared.outDir,
+  dryRun,
+  plan: prepared.plan,
+});
+
+export const previewOutput = (prepared: PreparedApply): CommandOutput =>
+  output(
+    dataOf(prepared, true),
+    [`would write ${written(prepared.plan)} to ${prepared.outDir}`, ...planLines(prepared.plan)],
+    prepared.warnings,
+    prepared.notes,
+  );
+
+export const writePrepared = async (context: Context, prepared: PreparedApply): Promise<CommandOutput> => {
+  const { config, plan, outDir } = prepared;
   await writeOutput(outDir, config.plugin.name, plan, rootOf(context.home, config));
   const loaded = `Claude Code loads it in the next session as ${config.plugin.name}@skills-dir`;
-  return output(data, [`wrote ${written(plan)} to ${outDir}`, loaded], warnings, notes);
+  return output(
+    dataOf(prepared, false),
+    [`wrote ${written(plan)} to ${outDir}`, loaded],
+    prepared.warnings,
+    prepared.notes,
+  );
+};
+
+const applyLocked: Command = async (context) => {
+  const prepared = await prepareApply(context, await loadConfig(context.home));
+  return context.options.dryRun ? previewOutput(prepared) : writePrepared(context, prepared);
 };
 
 export const apply: Command = (context, args) => withLock(context.home, () => applyLocked(context, args));

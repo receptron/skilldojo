@@ -179,7 +179,7 @@ const moved = (state: TuiState, key: Key): TuiState => {
 };
 
 const panelStep = (state: TuiState, panel: Panel, key: Key): { state: TuiState; effect: Effect } => {
-  if (panel.kind === "preview" && panel.canApply && key === "confirm") return { state, effect: "apply" };
+  if (panel.kind === "preview" && panel.plan !== null && key === "confirm") return { state, effect: "apply" };
   const message = panel.kind === "preview" ? "nothing written" : "";
   return { state: { ...state, panel: null, message }, effect: "none" };
 };
