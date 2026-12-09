@@ -55,6 +55,19 @@ test("a symbolic link is foreign even when it points at a skllz folder or nowher
   await assert.rejects(removeOwned(dangling), /not written by skllz/);
 });
 
+test("a marker that is a symbolic link does not make a folder skllz's", async (t) => {
+  const dir = plainDir();
+  const realMarker = path.join(ours(), ".skllz-output.json");
+  try {
+    symlinkSync(realMarker, path.join(dir, ".skllz-output.json"), "file");
+  } catch {
+    return t.skip("symbolic links are not permitted here");
+  }
+  assert.equal((await readOwner(dir)).kind, "foreign");
+  await assert.rejects(removeOwned(dir), /not written by skllz/);
+  assert.ok(existsSync(path.join(dir, "keep.txt")));
+});
+
 test("removeOwned removes only skllz folders", async () => {
   const mine = ours();
   await removeOwned(mine);

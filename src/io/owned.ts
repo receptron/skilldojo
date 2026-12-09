@@ -18,8 +18,18 @@ const isRealDirectory = async (target: string): Promise<boolean | null> => {
   }
 };
 
+const isRegularFile = async (target: string): Promise<boolean> => {
+  try {
+    return (await lstat(target)).isFile();
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw new SkllzError(`cannot check ${target}: ${errorMessage(error)}`);
+  }
+};
+
 const readMarker = async (dir: string): Promise<Applied | null> => {
   const file = path.join(dir, MARKER_FILE);
+  if (!(await isRegularFile(file))) return null;
   const text = await readTextIfExists(file);
   if (text === null) return null;
   const parsed = appliedSchema.safeParse(parseJsonText(text, file));
