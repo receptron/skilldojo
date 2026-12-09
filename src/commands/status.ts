@@ -1,8 +1,10 @@
+import { sharedNames } from "../core/loaded.ts";
 import { outputState } from "../core/output.ts";
 import { buildTree } from "../core/tree.ts";
 import { loadConfig } from "../io/config-store.ts";
 import { withLock } from "../io/lock.ts";
 import { readOwner } from "../io/owned.ts";
+import { gatherStandalone } from "../io/loaded.ts";
 import { configPath, outputDir } from "../io/paths.ts";
 import { output, type Command } from "./context.ts";
 import type { ApplyPlan } from "../core/plan.ts";
@@ -26,6 +28,7 @@ const statusLocked: Command = async (context) => {
   const plan = await currentPlan(context.home, config);
   const outDir = outputDir(config.plugin.outDir);
   const owner = await readOwner(outDir);
+  const seen = await gatherStandalone();
   const state =
     owner.kind === "foreign"
       ? "foreign"
@@ -55,7 +58,7 @@ const statusLocked: Command = async (context) => {
       sources,
     },
     lines,
-    [...plan.errors, ...(await planWarnings(config, plan, false))],
+    [...plan.errors, ...(await planWarnings(config, plan, false)), ...sharedNames(plan.copies, seen.elsewhere)],
     plan.notes,
   );
 };

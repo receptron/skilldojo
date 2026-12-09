@@ -5,6 +5,7 @@ import { apply } from "./commands/apply.ts";
 import { deps } from "./commands/deps.ts";
 import type { Command, CommandOutput, Options } from "./commands/context.ts";
 import { list } from "./commands/list.ts";
+import { plugins } from "./commands/plugins.ts";
 import { status } from "./commands/status.ts";
 import { off, on } from "./commands/toggle.ts";
 import { update } from "./commands/update.ts";
@@ -12,7 +13,7 @@ import { SkllzError, errorMessage } from "./errors.ts";
 import { skllzHome } from "./io/paths.ts";
 import { packageVersion } from "./version.ts";
 
-const COMMANDS: Record<string, Command> = { add, list, on, off, update, apply, status, deps };
+const COMMANDS: Record<string, Command> = { add, list, on, off, update, apply, status, plugins, deps };
 
 const HELP = [
   "skllz — pick skills from many repositories and plugins, and assemble them into one Claude Code plugin",
@@ -23,6 +24,7 @@ const HELP = [
   "  skllz update [<source>]            git pull, then report added / removed / changed skills",
   "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
   "  skllz status                       what is on, and whether the plugin is up to date",
+  "  skllz plugins                      what else loads: installed plugins, standalone skills, shared names",
   "  skllz deps check <skill-folder>... compare skill-deps.json with SKILL.md (exits 1 on drift)",
   "  skllz deps suggest <skill-folder>  write a first skill-deps.json (--dry-run prints it)",
   "",

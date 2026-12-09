@@ -8,9 +8,16 @@ const run = promisify(execFile);
 
 export type CliResult = { code: number; stdout: string; stderr: string };
 
-export const cliIn = (home: string) => {
+export const cliIn = (home: string, extraEnv: NodeJS.ProcessEnv = {}) => {
   const skllz = async (...args: string[]): Promise<CliResult> => {
-    const env = { ...process.env, HOME: home, USERPROFILE: home, SKLLZ_HOME: path.join(home, ".skllz") };
+    const env = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      SKLLZ_HOME: path.join(home, ".skllz"),
+      CLAUDE_CONFIG_DIR: path.join(home, ".claude"),
+      ...extraEnv,
+    };
     try {
       const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env });
       return { code: 0, stdout, stderr };
