@@ -1,0 +1,20 @@
+export type Options = {
+  json: boolean;
+  yes: boolean;
+  dryRun: boolean;
+  name?: string;
+  skillsDir?: string;
+  ref?: string;
+};
+
+export type Context = { home: string; options: Options };
+
+export type CommandOutput = { data: unknown; lines: string[]; warnings: string[] };
+
+export type Command = (context: Context, args: readonly string[]) => Promise<CommandOutput>;
+
+export const output = (data: unknown, lines: string[], warnings: string[] = []): CommandOutput => ({
+  data,
+  lines,
+  warnings,
+});

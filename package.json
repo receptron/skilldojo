@@ -1,6 +1,6 @@
 {
   "name": "skllz",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Pick the skills you want from many repositories and plugins, and assemble them into one Claude Code plugin.",
   "license": "MIT",
   "author": "receptron",
@@ -20,14 +20,6 @@
   "type": "module",
   "bin": {
     "skllz": "lib/cli.js"
-  },
-  "main": "lib/index.js",
-  "types": "lib/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./lib/index.d.ts",
-      "default": "./lib/index.js"
-    }
   },
   "files": [
     "lib"
@@ -51,5 +43,8 @@
     "prettier": "^3.10.2",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }
