@@ -77,6 +77,8 @@ One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz 
 | `skllz plugins` | What else loads: plugins installed through Claude Code (from `claude plugin list --json`, so it takes a few seconds), built-in plugins, and standalone skills in `~/.claude/skills`; warns for every name one of them shares with your plugin. |
 | `skllz plugins off\|on <id>...` | Switch installed plugins off or on (`claude plugin disable` / `enable`, in each scope the plugin is installed in). skllz remembers what it switched off, per scope. `--dry-run` prints the commands. |
 | `skllz plugins restore` | Switch back on what skllz switched off and is still off; drops from its record what you already switched on or uninstalled. |
+| `skllz import plugin [<id>...] [--dry-run]` | Move installed plugins into skllz: for each one (every enabled plugin when no id is given), add the git repository its marketplace names as a source, with the skills folder of that plugin; a plugin whose marketplace entry lists its skills gets only those on. Then switch the installed plugin off, as `plugins off` does (`plugins restore` undoes it). Plugins from npm or other non-git sources, plugins without skills, and names already used by a source are listed and left as they are. |
+| `skllz import skills [<lock file>] [--dry-run]` | Move what Vercel's `skills` installed into skllz: read its lock (default: the global one, `$XDG_STATE_HOME/skills/.skill-lock.json` or `~/.agents/.skill-lock.json`; a project's `skills-lock.json` can be named), add one source per repository and folder, and switch on only the skills in the lock, under the names they were installed as. skllz removes nothing; it prints the `npx skills remove` command for the copies, which would otherwise load twice. |
 | `skllz deps check <skill-folder>...` | For skill authors: compare `skill-deps.json` with `SKILL.md`; exits 1 on a reference the manifest does not cover, a declared path or skill that does not exist, or a malformed manifest. Needs no configuration; meant for a skill repository's CI. |
 | `skllz deps suggest <skill-folder> [--dry-run]` | Write a first `skill-deps.json` from the references in `SKILL.md`. Never replaces an existing one; `--dry-run` prints it. |
 
@@ -131,15 +133,14 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 - `skllz deps check` and `deps suggest` read the skill's git repository as its source, so they refuse a folder outside git.
 - A plugin a skill needs is reported but not checked: skllz cannot read the installed plugins yet.
 - Symbolic links inside a source are not followed when looking for skills.
-- Plugins already installed with `claude plugin install` are not yet usable as sources; add their git repository instead, and disable the installed plugin to avoid loading its skills twice.
+- `skllz import plugin` follows the plugin's repository, not the copy Claude Code installed: a source tracks its branch (or the `ref` the marketplace names), not the commit the marketplace pins.
 - Whether `${CLAUDE_PLUGIN_ROOT}` resolves to the written plugin folder has not been verified yet. Loading itself has been: a new session lists the skills as `<name>:<skill>`.
 
 ## Roadmap
 
 1. A full-screen tree view (`skllz` with no arguments): sources and skills as a tree with checkboxes, tri-state for sources, new and duplicate skills highlighted.
-2. Plugins installed with `claude plugin install` as sources.
-3. Local overlays: keep your own edits to an upstream skill across updates.
-4. A desktop app on top of `--json`.
+2. Local overlays: keep your own edits to an upstream skill across updates.
+3. A desktop app on top of `--json`.
 
 ## Development
 

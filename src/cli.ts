@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { add } from "./commands/add.ts";
 import { apply } from "./commands/apply.ts";
 import { deps } from "./commands/deps.ts";
+import { importCommand } from "./commands/import.ts";
 import type { Command, CommandOutput, Options } from "./commands/context.ts";
 import { list } from "./commands/list.ts";
 import { plugins } from "./commands/plugins.ts";
@@ -15,7 +16,20 @@ import { SkllzError, errorMessage } from "./errors.ts";
 import { skllzHome } from "./io/paths.ts";
 import { packageVersion } from "./version.ts";
 
-const COMMANDS: Record<string, Command> = { add, list, on, off, rename, update, apply, status, plugins, deps, tui };
+const COMMANDS: Record<string, Command> = {
+  add,
+  list,
+  on,
+  off,
+  rename,
+  update,
+  apply,
+  status,
+  plugins,
+  deps,
+  tui,
+  import: importCommand,
+};
 
 const HELP = [
   "skllz — pick skills from many repositories and plugins, and assemble them into one Claude Code plugin",
@@ -31,6 +45,8 @@ const HELP = [
   "  skllz plugins                      what else loads: installed plugins, standalone skills, shared names",
   "  skllz plugins off|on <id>...       switch installed plugins off or on (skllz remembers what it switched off)",
   "  skllz plugins restore              switch back on what skllz switched off and is still off",
+  "  skllz import plugin [<id>...]      add installed plugins' repositories as sources, then switch the plugins off",
+  '  skllz import skills [<lock file>]  add what "npx skills" installed (default: its global lock) as sources',
   "  skllz deps check <skill-folder>... compare skill-deps.json with SKILL.md (exits 1 on drift)",
   "  skllz deps suggest <skill-folder>  write a first skill-deps.json (--dry-run prints it)",
   "",

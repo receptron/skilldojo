@@ -104,7 +104,7 @@ const ranOutput = (steps: readonly Step[], ran: Ran): CommandOutput => {
   return ran.failures.length > 0 ? { ...result, failed: true } : result;
 };
 
-const switchCommand = async (context: Context, sub: string, ids: readonly string[]): Promise<CommandOutput> => {
+export const switchCommand = async (context: Context, sub: string, ids: readonly string[]): Promise<CommandOutput> => {
   const [listed, record] = await Promise.all([listInstalledPlugins(), loadSwitched(context.home)]);
   if (!listed.ok) throw new SkllzError(listed.error);
   const planned = stepsFor(sub, ids, listed.value, record);

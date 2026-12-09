@@ -76,14 +76,17 @@ const newSource = (context: Context, fetched: Pick<Source, "kind" | "location">,
   return recordScan(base, scan.hashes, true);
 };
 
+type Adjust = (source: Source) => Source;
+
 const addFetched = async (
   context: Context,
   config: Config,
   name: string,
   fetched: Pick<Source, "kind" | "location">,
+  adjust: Adjust = (source) => source,
 ) => {
   try {
-    const source = newSource(context, fetched, await scanNew(context, name, fetched));
+    const source = adjust(newSource(context, fetched, await scanNew(context, name, fetched)));
     await saveConfig(context.home, withSource(config, name, source));
     return source;
   } catch (error) {
@@ -104,6 +107,27 @@ const addLocked: Command = async (context, args) => {
     `added ${name}: ${count} skill(s), all on (${fetched.kind} ${fetched.location})`,
     'run "skllz apply" to write the plugin',
   ]);
+};
+
+export type Where = { location: string; ref?: string; skillsDir?: string };
+
+const scopedTo = (context: Context, where: Where): Context => {
+  const { ref: __ref, skillsDir: __dir, name: __name, ...rest } = context.options;
+  return {
+    ...context,
+    options: {
+      ...rest,
+      ...(where.ref === undefined ? {} : { ref: where.ref }),
+      ...(where.skillsDir === undefined ? {} : { skillsDir: where.skillsDir }),
+    },
+  };
+};
+
+export const addNamed = async (context: Context, name: string, where: Where, adjust?: Adjust): Promise<Source> => {
+  const config = await loadConfig(context.home);
+  if (Object.hasOwn(config.sources, name)) throw new SkllzError(`a source named "${name}" already exists`);
+  const scoped = scopedTo(context, where);
+  return addFetched(scoped, config, name, await fetchSource(scoped, name, where.location), adjust);
 };
 
 export const add: Command = (context, args) => withLock(context.home, () => addLocked(context, args));
