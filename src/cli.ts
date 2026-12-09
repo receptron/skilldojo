@@ -9,12 +9,13 @@ import { plugins } from "./commands/plugins.ts";
 import { rename } from "./commands/rename.ts";
 import { status } from "./commands/status.ts";
 import { off, on } from "./commands/toggle.ts";
+import { tui } from "./commands/tui.ts";
 import { update } from "./commands/update.ts";
 import { SkllzError, errorMessage } from "./errors.ts";
 import { skllzHome } from "./io/paths.ts";
 import { packageVersion } from "./version.ts";
 
-const COMMANDS: Record<string, Command> = { add, list, on, off, rename, update, apply, status, plugins, deps };
+const COMMANDS: Record<string, Command> = { add, list, on, off, rename, update, apply, status, plugins, deps, tui };
 
 const HELP = [
   "skllz — pick skills from many repositories and plugins, and assemble them into one Claude Code plugin",
@@ -23,6 +24,7 @@ const HELP = [
   "  skllz list                         every source and skill as a tree",
   "  skllz on|off <source>[/<skill>]    switch a whole source or one skill",
   "  skllz rename <source>/<skill> <n>  write a skill under another name (--reset: its own name again)",
+  "  skllz tui                          switch sources and skills on one screen (s saves; Ctrl-C quits unsaved)",
   "  skllz update [<source>]            git pull, then report added / removed / changed skills",
   "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
   "  skllz status                       what is on, and whether the plugin is up to date",
