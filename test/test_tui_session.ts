@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -8,6 +8,7 @@ import { runSession, saveUnchanged, type Session } from "../src/commands/tui.ts"
 import type { Config } from "../src/core/config.ts";
 import { initialState, type KeyPress } from "../src/core/tui.ts";
 import { loadConfig, saveConfig } from "../src/io/config-store.ts";
+import { scanAllSources, scanEnabledSources } from "../src/io/scan.ts";
 import { openScreen } from "../src/io/terminal.ts";
 import { cliIn } from "./cli-harness.ts";
 import { configWith, source } from "./helpers.ts";
@@ -160,4 +161,24 @@ test("skllz tui refuses without a terminal, and with --json", async () => {
   assert.match(plain.stderr, /skllz tui needs a terminal/);
   assert.deepEqual(await json("tui"), { error: 'skllz tui is interactive; "skllz list --json" gives the same tree' });
   assert.ok(!existsSync(path.join(home, ".skllz", "config.json")));
+});
+
+test("every source is read for the view, and one that cannot be read is named instead of stopping it", async () => {
+  const folder = path.join(root, "readable");
+  mkdirSync(path.join(folder, "skills", "s1"), { recursive: true });
+  writeFileSync(path.join(folder, "skills", "s1", "SKILL.md"), "# s1\n");
+  const config = configWith({
+    off: source({ kind: "path", location: folder, enabled: false }),
+    gone: source({ kind: "path", location: path.join(root, "missing") }),
+  });
+  const { scanned, unreadable } = await scanAllSources(path.join(root, "scan-home"), config);
+  assert.deepEqual(
+    scanned.map((item) => `${item.source}/${item.skill}`),
+    ["off/s1"],
+  );
+  assert.equal(unreadable.length, 1);
+  assert.match(unreadable[0] ?? "", /^gone \(/);
+  await assert.rejects(scanEnabledSources(path.join(root, "scan-home"), config));
+  const onlyOff = configWith({ off: source({ kind: "path", location: folder, enabled: false }) });
+  assert.deepEqual(await scanEnabledSources(path.join(root, "scan-home"), onlyOff), []);
 });

@@ -14,6 +14,7 @@ import {
 import { SkllzError, errorMessage } from "../errors.ts";
 import { loadConfig, saveConfig } from "../io/config-store.ts";
 import { withLock } from "../io/lock.ts";
+import { scanAllSources } from "../io/scan.ts";
 import { openScreen, type Screen } from "../io/terminal.ts";
 import { output, type Command } from "./context.ts";
 
@@ -58,10 +59,17 @@ const summary = (start: Config, end: TuiState): string[] => {
   return isDeepStrictEqual(start, end.saved) ? [] : ['saved; run "skllz apply" to write the plugin'];
 };
 
+const unreadableMessage = (unreadable: readonly string[]): string =>
+  unreadable.length === 0 ? "" : `could not read ${unreadable.join("; ")}: what it pulls in is not shown`;
+
 const inTerminal = async (home: string, start: Config): Promise<TuiState> => {
+  const { scanned, unreadable } = await scanAllSources(home, start);
   const screen = openScreen(process.stdin, process.stdout);
   try {
-    return await runSession(initialState(start), { screen, save: saveUnchanged(home) });
+    return await runSession(initialState(start, scanned, unreadableMessage(unreadable)), {
+      screen,
+      save: saveUnchanged(home),
+    });
   } finally {
     screen.close();
   }
