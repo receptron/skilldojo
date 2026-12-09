@@ -40,6 +40,10 @@ test("reserved roots are refused in any case and Unicode form", () => {
     ".CLAUDE-PLUGIN/plugin.json",
     ".skllz-output.json",
     ".SKLLZ-OUTPUT.JSON",
+    ".skllz-output.json/x",
+    ".skllz-output.json/",
+    ".claude-plugin/",
+    ".claude-plugin/x/y",
   ].forEach((path) => assert.match(pathProblem(path) ?? "", /reserved/, path));
 });
 
