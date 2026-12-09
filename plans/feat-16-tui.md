@@ -1,6 +1,6 @@
 # #16: `skllz tui`, step 1 — the tree, switching, saving
 
-Decided with the user: no new runtime dependency (built on `node:readline`), a command of its own (`skllz tui`; plain `skllz` still prints help), and this step covers the tree, switching and saving. `apply` stays a CLI step.
+Decided with the user: no new runtime dependency (built on `node:readline`), a command of its own (`skllz tui`; plain `skllz` still prints help), and this step covers the tree, switching and saving. `apply` stays a CLI step here; #20 adds it to the view.
 
 ## Screen
 
