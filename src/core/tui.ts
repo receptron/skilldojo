@@ -82,8 +82,10 @@ const drawnOf = (state: TuiState): Drawn => {
   return { tree: buildTree(state.config, view.pulled), view };
 };
 
-export const rowsOf = (state: TuiState): Row[] =>
-  drawnOf(state).tree.flatMap((source) => rowsOfSource(source, state.open));
+const rowsFrom = (tree: readonly TreeSource[], open: readonly string[]): Row[] =>
+  tree.flatMap((source) => rowsOfSource(source, open));
+
+export const rowsOf = (state: TuiState): Row[] => rowsFrom(drawnOf(state).tree, state.open);
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
@@ -214,7 +216,7 @@ const footerLine = (state: TuiState): string =>
 
 const bodyLines = (state: TuiState, drawn: Drawn, size: Size): string[] => {
   if (drawn.tree.length === 0) return ['No sources yet. Add one with "skllz add <git-url|path>".'];
-  return rowsOf(state)
+  return rowsFrom(drawn.tree, state.open)
     .map((row, index) => ({ text: cutToWidth(rowText(state, drawn, row), size.columns), index }))
     .slice(state.top, state.top + bodyHeight(size))
     .map(({ text, index }) => (index === state.cursor ? `${INVERSE}${text}${RESET}` : text));
