@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { after, test } from "node:test";
-import { runSession, saveUnchanged, type Session } from "../src/commands/tui.ts";
+import { applyUnchanged, runSession, saveUnchanged, summary, type Session } from "../src/commands/tui.ts";
 import type { Config } from "../src/core/config.ts";
+import type { ApplyOutcome } from "../src/core/tui-panel.ts";
 import { initialState, type KeyPress } from "../src/core/tui.ts";
 import { loadConfig, saveConfig } from "../src/io/config-store.ts";
 import { isReadFailure, scanAllSources, scanEnabledSources } from "../src/io/scan.ts";
@@ -20,16 +21,34 @@ after(() => rmSync(root, { recursive: true, force: true }));
 const sample = (): Config =>
   configWith({ b: source({ skills: { x: { enabled: true } }, lastScan: { x: "1", y: "2" } }) });
 
-const scripted = (presses: KeyPress[], save: Session["save"]) => {
+const MAX_EXTRA_KEYS = 2;
+
+const NOT_EXPECTED = async (): Promise<ApplyOutcome> => {
+  throw new Error("not expected in this test");
+};
+
+const scripted = (
+  presses: KeyPress[],
+  save: Session["save"],
+  applying: Partial<Pick<Session, "preview" | "apply">> = {},
+) => {
   const frames: string[][] = [];
   const remaining = [...presses];
+  const extra = { count: 0 };
   const session: Session = {
     screen: {
       size: () => ({ rows: 20, columns: 80 }),
       draw: (lines) => frames.push([...lines]),
-      nextKey: async () => remaining.shift() ?? { name: "c", ctrl: true },
+      nextKey: async () => {
+        const next = remaining.shift();
+        if (next !== undefined) return next;
+        if (extra.count++ > MAX_EXTRA_KEYS) throw new Error("the session did not end when the script ran out");
+        return { name: "c", ctrl: true };
+      },
     },
     save,
+    preview: applying.preview ?? NOT_EXPECTED,
+    apply: applying.apply ?? NOT_EXPECTED,
   };
   return { session, frames };
 };
@@ -204,4 +223,140 @@ test("an unexpected error while reading sources for the view stops it instead of
     throw Object.assign(new Error("gone"), { code: "ENOENT" });
   });
   assert.deepEqual(reported, { scanned: [], unreadable: ["a (gone)"] });
+});
+
+const WROTE: ApplyOutcome = {
+  ok: true,
+  lines: ["wrote 1 skill(s) to /out", "loads next session"],
+  warnings: [],
+  notes: [],
+};
+const WOULD: ApplyOutcome = {
+  ok: true,
+  lines: ["would write 1 skill(s) to /out", "  x  <- b/x"],
+  warnings: ["careful"],
+  notes: [],
+};
+
+test("a saves unsaved changes, shows what apply would write, and y writes it with the saved configuration", async () => {
+  const calls: string[] = [];
+  const { session, frames } = scripted(
+    [{ name: "space" }, { name: "a" }, { name: "y" }, { name: "x" }, { name: "q" }],
+    async () => {
+      calls.push("save");
+    },
+    {
+      preview: async () => {
+        calls.push("preview");
+        return WOULD;
+      },
+      apply: async (expected) => {
+        calls.push(`apply ${expected.sources.b?.enabled}`);
+        return WROTE;
+      },
+    },
+  );
+  const end = await runSession(initialState(sample()), session);
+  assert.deepEqual(calls, ["save", "preview", "apply false"]);
+  const preview = frames[2] ?? [];
+  assert.deepEqual(preview.slice(1, 5), [
+    "what skllz apply would write",
+    "would write 1 skill(s) to /out",
+    "warning: careful",
+    "  x  <- b/x",
+  ]);
+  assert.equal(preview.at(-1), "y writes the plugin  ·  any other key goes back");
+  assert.ok((frames[3] ?? []).includes("wrote 1 skill(s) to /out"));
+  assert.equal(end.panel, null);
+});
+
+test("leaving the preview writes nothing; a failed save shows no preview", async () => {
+  const back = scripted([{ name: "a" }, { name: "q" }, { name: "q" }], async () => {}, { preview: async () => WOULD });
+  const end = await runSession(initialState(sample()), back.session);
+  assert.ok(back.frames.some((frame) => frame.at(-1) === "nothing written"));
+  assert.equal(end.panel, null);
+  const failing = scripted([{ name: "space" }, { name: "a" }, { name: "q" }, { name: "q" }], async () => {
+    throw new Error("disk full");
+  });
+  await runSession(initialState(sample()), failing.session);
+  assert.ok(failing.frames.some((frame) => frame.at(-1) === "not saved: disk full"));
+});
+
+test("when apply would stop, the reasons are shown and y does not write", async () => {
+  const { session, frames } = scripted([{ name: "a" }, { name: "y" }, { name: "q" }], async () => {}, {
+    preview: async () => ({ ok: false, error: "two skills would share a name: x (a/x, b/x)" }),
+  });
+  await runSession(initialState(sample()), session);
+  const shown = frames[1] ?? [];
+  assert.ok(shown.includes("apply would stop; nothing is written:"));
+  assert.ok(shown.includes("two skills would share a name: x (a/x, b/x)"));
+  assert.equal(shown.at(-1), "any key goes back");
+});
+
+test("applying from the view writes the plugin, and refuses if the configuration changed on disk", async () => {
+  const home = path.join(root, "apply-home");
+  const folder = path.join(root, "apply-source");
+  const outDir = path.join(root, "apply-out", "mine");
+  mkdirSync(path.join(folder, "skills", "s1"), { recursive: true });
+  writeFileSync(path.join(folder, "skills", "s1", "SKILL.md"), "# s1\n");
+  const config: Config = {
+    version: 1,
+    plugin: { name: "mine", outDir },
+    sources: {
+      loc: source({ kind: "path", location: folder, skills: { s1: { enabled: true } }, lastScan: { s1: "h" } }),
+    },
+  };
+  await saveConfig(home, config);
+  const saved = await loadConfig(home);
+  const changed = await applyUnchanged(home, { ...saved, sources: {} });
+  assert.equal(changed.ok, false);
+  assert.ok(!existsSync(outDir));
+  const wrote = await applyUnchanged(home, saved);
+  assert.ok(wrote.ok, wrote.ok ? "" : wrote.error);
+  assert.match(wrote.lines[0] ?? "", /^wrote 1 skill\(s\)/);
+  assert.ok(existsSync(path.join(outDir, "skills", "s1", "SKILL.md")));
+});
+
+test("the line printed on quitting says whether changes were saved and whether the plugin was written", async () => {
+  const start = sample();
+  const run = async (presses: KeyPress[], wrote: ApplyOutcome = WROTE) =>
+    summary(
+      start,
+      await runSession(
+        initialState(start),
+        scripted(presses, async () => {}, { preview: async () => WOULD, apply: async () => wrote }).session,
+      ),
+    );
+  assert.deepEqual(await run([{ name: "q" }]), []);
+  assert.deepEqual(await run([{ name: "space" }, { name: "q" }, { name: "q" }]), [
+    "quit without saving the last changes",
+  ]);
+  assert.deepEqual(await run([{ name: "space" }, { name: "s" }, { name: "q" }]), [
+    'saved; run "skllz apply" to write the plugin',
+  ]);
+  assert.deepEqual(await run([{ name: "space" }, { name: "a" }, { name: "y" }, { name: "x" }, { name: "q" }]), [
+    "saved, and the plugin written",
+  ]);
+  assert.deepEqual(
+    await run([
+      { name: "space" },
+      { name: "a" },
+      { name: "y" },
+      { name: "x" },
+      { name: "space" },
+      { name: "space" },
+      { name: "down" },
+      { name: "space" },
+      { name: "s" },
+      { name: "q" },
+    ]),
+    ['saved; run "skllz apply" to write the plugin'],
+  );
+  assert.deepEqual(
+    await run([{ name: "space" }, { name: "a" }, { name: "y" }, { name: "x" }, { name: "q" }], {
+      ok: false,
+      error: "busy",
+    }),
+    ['saved; run "skllz apply" to write the plugin'],
+  );
 });

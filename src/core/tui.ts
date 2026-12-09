@@ -5,17 +5,39 @@ import type { Result } from "./result.ts";
 import { toggle } from "./toggle.ts";
 import { buildTree, isSkillEnabled, type SourceState, type TreeSkill, type TreeSource } from "./tree.ts";
 import type { ScannedSkill } from "./scanned.ts";
+import { fitPanel, panelHint, panelTitle, type Panel } from "./tui-panel.ts";
 import { cutToWidth } from "./width.ts";
 import { viewOf, type TuiView } from "./tui-view.ts";
 
-export type Key = "up" | "down" | "top" | "bottom" | "open" | "close" | "toggle" | "save" | "quit" | "abort";
-export type Effect = "none" | "save" | "exit";
-export type KeyPress = { name?: string | undefined; ctrl?: boolean | undefined; shift?: boolean | undefined };
+export type Key =
+  | "up"
+  | "down"
+  | "top"
+  | "bottom"
+  | "open"
+  | "close"
+  | "toggle"
+  | "save"
+  | "apply"
+  | "confirm"
+  | "other"
+  | "quit"
+  | "abort";
+export type Effect = "none" | "save" | "preview" | "apply" | "exit";
+export type KeyPress = {
+  name?: string | undefined;
+  sequence?: string | undefined;
+  ctrl?: boolean | undefined;
+  shift?: boolean | undefined;
+};
+export const RESIZE_KEY = "resize";
 export type Size = { rows: number; columns: number };
 export type Row = { source: string; skill?: string };
 export type TuiState = {
   config: Config;
   scanned: readonly ScannedSkill[];
+  panel: Panel | null;
+  applied: Config | null;
   saved: Config;
   open: readonly string[];
   cursor: number;
@@ -24,7 +46,7 @@ export type TuiState = {
   quitArmed: boolean;
 };
 
-export const HELP_LINE = "↑↓ move  →← open/close  space on/off  s save  q quit  ^C quit unsaved";
+export const HELP_LINE = "↑↓ move  →← open/close  space on/off  s save  a apply  q quit  ^C quit unsaved";
 const HEADER_LINES = 2;
 const FOOTER_LINES = 1;
 const STATE_MARK: Record<SourceState, string> = { on: "●", off: "○", partial: "◐" };
@@ -35,6 +57,8 @@ const RESET = "\x1b[0m";
 export const initialState = (config: Config, scanned: readonly ScannedSkill[] = [], message = ""): TuiState => ({
   config,
   scanned,
+  panel: null,
+  applied: null,
   saved: config,
   open: [],
   cursor: 0,
@@ -60,14 +84,18 @@ const PLAIN_KEYS: Readonly<Record<string, Key>> = {
   h: "close",
   space: "toggle",
   s: "save",
+  a: "apply",
+  y: "confirm",
   q: "quit",
   escape: "quit",
 };
 
 export const keyOf = (press: KeyPress): Key | null => {
   if (press.ctrl === true) return press.name === "c" ? "abort" : null;
+  if (press.name === RESIZE_KEY) return null;
   if (press.name === "g") return press.shift === true ? "bottom" : "top";
-  return press.name === undefined || press.shift === true ? null : (own(PLAIN_KEYS, press.name) ?? null);
+  const mapped = press.name === undefined || press.shift === true ? undefined : own(PLAIN_KEYS, press.name);
+  return mapped ?? (press.name === undefined && press.sequence === undefined ? null : "other");
 };
 
 const rowsOfSource = (source: TreeSource, open: readonly string[]): Row[] => [
@@ -150,9 +178,17 @@ const moved = (state: TuiState, key: Key): TuiState => {
   return key === "toggle" ? switched(state, row) : state;
 };
 
+const panelStep = (state: TuiState, panel: Panel, key: Key): { state: TuiState; effect: Effect } => {
+  if (panel.kind === "preview" && panel.canApply && key === "confirm") return { state, effect: "apply" };
+  const message = panel.kind === "preview" ? "nothing written" : "";
+  return { state: { ...state, panel: null, message }, effect: "none" };
+};
+
 export const step = (before: TuiState, key: Key): { state: TuiState; effect: Effect } => {
   const state = { ...before, message: "", quitArmed: before.quitArmed && key === "quit" };
   if (key === "abort") return { state, effect: "exit" };
+  if (state.panel !== null) return panelStep(state, state.panel, key);
+  if (key === "apply") return { state, effect: "preview" };
   if (key === "quit") return quitting(state);
   if (key === "save") return saving(state);
   return { state: moved(state, key), effect: "none" };
@@ -222,8 +258,19 @@ const bodyLines = (state: TuiState, drawn: Drawn, size: Size): string[] => {
     .map(({ text, index }) => (index === state.cursor ? `${INVERSE}${text}${RESET}` : text));
 };
 
+const panelScreen = (state: TuiState, panel: Panel, drawn: Drawn, size: Size): string[] =>
+  hasChrome(size)
+    ? [
+        headerLine(state, drawn.tree),
+        panelTitle(panel),
+        ...fitPanel(panel.lines, bodyHeight(size)),
+        panelHint(panel),
+      ].map((line) => cutToWidth(line, size.columns))
+    : fitPanel(panel.lines, bodyHeight(size)).map((line) => cutToWidth(line, size.columns));
+
 export const render = (state: TuiState, size: Size): string[] => {
   const drawn = drawnOf(state);
+  if (state.panel !== null) return panelScreen(state, state.panel, drawn, size);
   return hasChrome(size)
     ? [
         cutToWidth(headerLine(state, drawn.tree), size.columns),

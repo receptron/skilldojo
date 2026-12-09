@@ -56,10 +56,11 @@ test("keys map to actions, and anything else is ignored", () => {
     [{ name: "escape" }, "quit"],
     [{ name: "c", ctrl: true }, "abort"],
     [{ name: "s", ctrl: true }, null],
-    [{ name: "q", shift: true }, null],
-    [{ name: "x" }, null],
+    [{ name: "q", shift: true }, "other"],
+    [{ name: "x" }, "other"],
+    [{ sequence: "!" }, "other"],
     [{ name: "resize" }, null],
-    [{ name: "constructor" }, null],
+    [{ name: "constructor" }, "other"],
     [{}, null],
   ];
   cases.forEach(([input, expected]) => assert.equal(keyOf(input), expected, JSON.stringify(input)));

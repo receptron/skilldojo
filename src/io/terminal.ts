@@ -1,5 +1,5 @@
 import { emitKeypressEvents } from "node:readline";
-import type { KeyPress, Size } from "../core/tui.ts";
+import { RESIZE_KEY, type KeyPress, type Size } from "../core/tui.ts";
 
 export type TerminalInput = NodeJS.ReadableStream & { setRawMode(mode: boolean): unknown };
 export type TerminalOutput = NodeJS.WritableStream & { rows?: number; columns?: number } & NodeJS.EventEmitter;
@@ -14,7 +14,7 @@ export type Screen = {
 const ENTER = "\x1b[?1049h\x1b[?25l";
 const LEAVE = "\x1b[?25h\x1b[?1049l";
 const HOME_AND_CLEAR = "\x1b[H\x1b[2J";
-const RESIZED: KeyPress = { name: "resize" };
+const RESIZED: KeyPress = { name: RESIZE_KEY };
 const FALLBACK_SIZE: Size = { rows: 24, columns: 80 };
 
 const known = (value: number | undefined, fallback: number): number =>
