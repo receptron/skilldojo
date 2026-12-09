@@ -72,6 +72,8 @@ One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz 
 | `skllz update [<source>]` | `git pull` each git source and report `+` appeared, `-` disappeared, `~` changed. |
 | `skllz apply [--dry-run] [--yes]` | Write the plugin. `--dry-run` shows what would be copied; `--yes` hides warnings. |
 | `skllz status` | What is on, and whether the written plugin is up to date with the configuration. |
+| `skllz deps check <skill-folder>...` | For skill authors: compare `skill-deps.json` with `SKILL.md`; exits 1 on a reference the manifest does not cover, a declared path or skill that does not exist, or a malformed manifest. Needs no configuration; meant for a skill repository's CI. |
+| `skllz deps suggest <skill-folder> [--dry-run]` | Write a first `skill-deps.json` from the references in `SKILL.md`. Never replaces an existing one; `--dry-run` prints it. |
 
 Every command accepts `--json`. Errors exit with status 1 and a message (`{"error": "..."}` with `--json`).
 
@@ -120,7 +122,8 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 ## Limitations
 
 - skllz builds a Claude Code plugin. If you share skills across several agents, `skills` is the better fit.
-- Files a skill reaches through `${CLAUDE_PLUGIN_ROOT}` are copied only when a manifest declares them; the others are reported. `skllz deps check` and `skllz deps suggest`, to keep manifests in step with `SKILL.md`, are next.
+- Files a skill reaches through `${CLAUDE_PLUGIN_ROOT}` are copied only when a manifest declares them; the others are reported.
+- `skllz deps check` and `deps suggest` read the skill's git repository as its source, so they refuse a folder outside git.
 - A plugin a skill needs is reported but not checked: skllz cannot read the installed plugins yet.
 - Symbolic links inside a source are not followed when looking for skills.
 - Plugins already installed with `claude plugin install` are not yet usable as sources; add their git repository instead, and disable the installed plugin to avoid loading its skills twice.
@@ -129,10 +132,9 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 ## Roadmap
 
 1. A full-screen tree view (`skllz` with no arguments): sources and skills as a tree with checkboxes, tri-state for sources, new and duplicate skills highlighted.
-2. `skllz deps check` (for a skill repository's CI) and `skllz deps suggest` (a first `skill-deps.json` from the references found).
-3. Plugins installed with `claude plugin install` as sources.
-4. Local overlays: keep your own edits to an upstream skill across updates.
-5. A desktop app on top of `--json`.
+2. Plugins installed with `claude plugin install` as sources.
+3. Local overlays: keep your own edits to an upstream skill across updates.
+4. A desktop app on top of `--json`.
 
 ## Development
 

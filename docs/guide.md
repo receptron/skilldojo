@@ -213,6 +213,12 @@ A skill can say what it needs in a `skill-deps.json` next to its `SKILL.md` ([fo
 
 References that no manifest covers are still listed by `apply --dry-run` and `apply` (unless `--yes` hides warnings), and summarised by `status`.
 
+If you write skills yourself, two commands keep the manifest honest. `skllz deps suggest skills/ui-review` writes a first `skill-deps.json` from the references in `SKILL.md`; move reading material to `mentions` and mark what is optional. `skllz deps check skills/*/` then fails (exit 1) whenever `SKILL.md` starts needing a file the manifest does not name, or the manifest names something that is gone. Put it in the repository's CI:
+
+```sh
+npx skllz deps check skills/*/
+```
+
 ## Living next to installed plugins
 
 The plugin skllz writes is meant to be loaded **in addition to** whatever you installed through Claude Code or with `skills`. If centaur is also installed as a plugin, the session has both `centaur:ui-review` and `my-skills:ui-review`. For now, switch the installed copy off yourself:
