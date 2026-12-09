@@ -10,8 +10,9 @@ export type CliResult = { code: number; stdout: string; stderr: string };
 
 export const cliIn = (home: string, extraEnv: NodeJS.ProcessEnv = {}) => {
   const skllz = async (...args: string[]): Promise<CliResult> => {
+    const { FORCE_COLOR: __force, NO_COLOR: __none, ...inherited } = process.env;
     const env = {
-      ...process.env,
+      ...inherited,
       HOME: home,
       USERPROFILE: home,
       SKLLZ_HOME: path.join(home, ".skllz"),
