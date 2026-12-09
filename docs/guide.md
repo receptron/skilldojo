@@ -130,7 +130,7 @@ The result is an ordinary plugin folder:
     docx/  frontend-design/  issue-draft/  pdf/  react-best-practices/  ui-review/  xlsx/
 ```
 
-In the next session the skills should appear as `my-skills:pdf`, `my-skills:ui-review` and so on: the handful you picked, in one namespace, instead of every skill of four sources. (That Claude Code loads this folder end to end has not been verified yet; see the README's [Limitations](../README.md#limitations).)
+In the next session the skills appear as `my-skills:pdf`, `my-skills:ui-review` and so on: the handful you picked, in one namespace, instead of every skill of four sources. The slash menu also finds them by the bare skill name. A skill whose `SKILL.md` says `disable-model-invocation: true` is only run when you type it, so Claude does not list it among the skills it may call.
 
 ### 5. Check
 

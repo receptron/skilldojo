@@ -9,7 +9,7 @@ npx skllz on centaur/ui-review centaur/issue-draft   # ...then only the two you 
 npx skllz apply                                      # write ~/.claude/skills/my-skills/
 ```
 
-The next Claude Code session should load exactly those two skills, as the plugin `my-skills@skills-dir` (see [Limitations](#limitations) for what has not been verified yet). Requires Node 24 or later and git.
+The next Claude Code session loads exactly those two skills, as the plugin `my-skills@skills-dir`. Requires Node 24 or later and git.
 
 For a walkthrough with real repositories, and a comparison with Claude Code plugins and Vercel's `skills`, read the [guide](docs/guide.md).
 
@@ -132,7 +132,7 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 - A plugin a skill needs is reported but not checked: skllz cannot read the installed plugins yet.
 - Symbolic links inside a source are not followed when looking for skills.
 - Plugins already installed with `claude plugin install` are not yet usable as sources; add their git repository instead, and disable the installed plugin to avoid loading its skills twice.
-- Loading the written plugin in a Claude Code session has not been verified end to end yet: the automatic loading above is taken from `claude plugin init --help`, and whether `${CLAUDE_PLUGIN_ROOT}` resolves for such a plugin is still open.
+- Whether `${CLAUDE_PLUGIN_ROOT}` resolves to the written plugin folder has not been verified yet. Loading itself has been: a new session lists the skills as `<name>:<skill>`.
 
 ## Roadmap
 
