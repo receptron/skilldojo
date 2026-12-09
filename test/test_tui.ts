@@ -16,6 +16,7 @@ import {
   type Key,
   type TuiState,
 } from "../src/core/tui.ts";
+import { displayWidth } from "../src/core/width.ts";
 import { configWith, source } from "./helpers.ts";
 
 const sample = (): Config =>
@@ -198,11 +199,15 @@ test("an empty configuration says how to add a source", () => {
   assert.equal(step(initialState(configWith({})), "toggle").effect, "none");
 });
 
-test("lines are cut to the terminal width, leaving room for marks drawn wide", () => {
-  const narrow = { rows: 40, columns: 12 };
-  render(press(initialState(sample()), "down", "open"), narrow)
-    .map(plain)
-    .forEach((line) => assert.ok([...line].length <= 10, line));
+test("lines are cut to the terminal width, counting marks and East Asian text as two columns", () => {
+  [1, 5, 12, 30].forEach((columns) => {
+    const narrow = { rows: 40, columns };
+    const failed = saveFailed(press(initialState(sample()), "down", "open"), "書けません: /ホーム/設定.json");
+    render(failed, narrow)
+      .map(plain)
+      .forEach((line) => assert.ok(displayWidth(line) <= columns, `${columns}: ${line}`));
+  });
+  assert.equal(plain(render(initialState(sample()), { rows: 40, columns: 7 })[2] ?? ""), "▸ ○ a");
 });
 
 test("the list scrolls to keep the cursor visible, and the screen fits the terminal", () => {

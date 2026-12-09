@@ -4,6 +4,7 @@ import { own } from "./names.ts";
 import type { Result } from "./result.ts";
 import { toggle } from "./toggle.ts";
 import { buildTree, isSkillEnabled, type SourceState, type TreeSkill, type TreeSource } from "./tree.ts";
+import { cutToWidth } from "./width.ts";
 import { sharedByOn } from "./written.ts";
 
 export type Key = "up" | "down" | "top" | "bottom" | "open" | "close" | "toggle" | "save" | "quit" | "abort";
@@ -24,8 +25,6 @@ export type TuiState = {
 export const HELP_LINE = "↑↓ move  →← open/close  space on/off  s save  q quit  ^C quit unsaved";
 const HEADER_LINES = 2;
 const FOOTER_LINES = 1;
-// ▸ ● and similar marks are drawn two columns wide by some East Asian terminals.
-const WIDE_MARK_ALLOWANCE = 2;
 const STATE_MARK: Record<SourceState, string> = { on: "●", off: "○", partial: "◐" };
 const INVERSE = "\x1b[7m";
 const RESET = "\x1b[0m";
@@ -186,9 +185,6 @@ const rowText = (state: TuiState, drawn: Drawn, row: Row): string => {
   return skill === undefined ? "" : skillText(skill, shared);
 };
 
-const cut = (text: string, columns: number): string =>
-  [...text].slice(0, Math.max(1, columns - WIDE_MARK_ALLOWANCE)).join("");
-
 const headerLine = (state: TuiState): string => {
   const on = buildTree(state.config).reduce((count, source) => count + source.enabledCount, 0);
   return `skllz  plugin ${state.config.plugin.name}  ·  ${on} skill(s) on`;
@@ -202,7 +198,7 @@ const bodyLines = (state: TuiState, size: Size): string[] => {
   if (tree.length === 0) return ['No sources yet. Add one with "skllz add <git-url|path>".'];
   const drawn = { tree, shared: sharedByOn(state.config) };
   return rowsOf(state)
-    .map((row, index) => ({ text: cut(rowText(state, drawn, row), size.columns), index }))
+    .map((row, index) => ({ text: cutToWidth(rowText(state, drawn, row), size.columns), index }))
     .slice(state.top, state.top + bodyHeight(size))
     .map(({ text, index }) => (index === state.cursor ? `${INVERSE}${text}${RESET}` : text));
 };
@@ -210,9 +206,9 @@ const bodyLines = (state: TuiState, size: Size): string[] => {
 export const render = (state: TuiState, size: Size): string[] =>
   hasChrome(size)
     ? [
-        cut(headerLine(state), size.columns),
-        cut(HELP_LINE, size.columns),
+        cutToWidth(headerLine(state), size.columns),
+        cutToWidth(HELP_LINE, size.columns),
         ...bodyLines(state, size),
-        cut(footerLine(state), size.columns),
+        cutToWidth(footerLine(state), size.columns),
       ]
     : bodyLines(state, size);
