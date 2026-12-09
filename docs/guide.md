@@ -235,7 +235,20 @@ standalone skills in /home/you/.claude/skills: 12 (3 linked)
 warning: ui-review is also loaded from plugin centaur@centaur; "claude plugin disable centaur@centaur" or "skllz off centaur/ui-review" leaves one
 ```
 
-It asks Claude Code (`claude plugin list --json`), which takes a few seconds, so `status` does not: `status` only warns about names shared with the skill folders in `~/.claude/skills`. skllz never moves or removes anything there. Switching an installed plugin off and back on from skllz is tracked in [#6](https://github.com/receptron/skllz/issues/6); until then, use `claude plugin disable <id>`.
+It asks Claude Code (`claude plugin list --json`), which takes a few seconds, so `status` does not: `status` only warns about names shared with the skill folders in `~/.claude/skills`. skllz never moves or removes anything there.
+
+To keep one copy, switch the installed plugin off for a while:
+
+```console
+$ skllz plugins off centaur@centaur
+switched off: centaur@centaur (user)
+note: a running Claude Code session picks this up when it restarts
+$ skllz plugins restore
+switched on: centaur@centaur (user)
+note: a running Claude Code session picks this up when it restarts
+```
+
+`off` and `on` run `claude plugin disable` / `enable` in the plugin's own scope. skllz remembers what **it** switched off, in `~/.skllz/plugins-off.json`; a plugin that was already off is left alone and not remembered, so `restore` never switches on something you had switched off yourself. `restore` looks at the current state first: a plugin you already switched back on, or uninstalled, is dropped from the record and named. An id that is not installed, or does not look like `<name>@<marketplace>`, stops the whole command before anything runs. `--dry-run` prints the `claude` commands instead.
 
 ## Comparison
 
@@ -260,7 +273,7 @@ The short version: plugins keep a skill and its files together but give you no c
 skllz has no uninstall command yet. It touched two places, both shown by `skllz status`:
 
 - **the plugin folder**, on the `plugin:` line (`~/.claude/skills/my-skills` unless you changed `plugin.outDir`). If an `apply` was interrupted, there may also be `.my-skills.skllz-staging` or `.my-skills.skllz-previous` next to it. skllz owns each of these only if it is a real folder (not a symbolic link) holding `.skllz-output.json` as a regular file, the marker skllz writes into its own folders; remove only those, and look at anything else before touching it.
-- **`~/.skllz`** (or `SKLLZ_HOME` if you set it), on the `config:` line: the configuration and the clones. A source added from a local folder was read in place and is not inside it.
+- **`~/.skllz`** (or `SKLLZ_HOME` if you set it), on the `config:` line: the configuration, the clones, and the record of plugins skllz switched off. Run `skllz plugins restore` before removing it. A source added from a local folder was read in place and is not inside it.
 
 With the default paths, this removes each of the three folders only when it carries the marker, and names any it leaves alone:
 
