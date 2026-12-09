@@ -24,7 +24,7 @@ const HELP = [
   "  skllz list                         every source and skill as a tree",
   "  skllz on|off <source>[/<skill>]    switch a whole source or one skill",
   "  skllz rename <source>/<skill> <n>  write a skill under another name (--reset: its own name again)",
-  "  skllz tui                          switch sources and skills on one screen; s saves, q quits",
+  "  skllz tui                          switch sources and skills on one screen (s saves; Ctrl-C quits unsaved)",
   "  skllz update [<source>]            git pull, then report added / removed / changed skills",
   "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
   "  skllz status                       what is on, and whether the plugin is up to date",

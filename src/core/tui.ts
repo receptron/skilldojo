@@ -21,7 +21,7 @@ export type TuiState = {
   quitArmed: boolean;
 };
 
-export const HELP_LINE = "↑↓ move  →← open/close  space on/off  s save  q quit";
+export const HELP_LINE = "↑↓ move  →← open/close  space on/off  s save  q quit  ^C quit unsaved";
 const HEADER_LINES = 2;
 const FOOTER_LINES = 1;
 // ▸ ● and similar marks are drawn two columns wide by some East Asian terminals.

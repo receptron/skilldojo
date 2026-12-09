@@ -33,15 +33,26 @@ const nextFrom = (queue: Queue): Promise<KeyPress> => {
   return ready === undefined ? new Promise((resolve) => queue.waiting.push(resolve)) : Promise.resolve(ready);
 };
 
+const attempt = (step: () => unknown): unknown[] => {
+  try {
+    step();
+    return [];
+  } catch (error) {
+    return [error];
+  }
+};
+
+const runAll = (steps: readonly (() => unknown)[]): void => {
+  const [first] = steps.flatMap(attempt);
+  if (first !== undefined) throw first;
+};
+
 const restorer = (input: TerminalInput, output: TerminalOutput, detach: () => void): (() => void) => {
   const state = { closed: false };
   return () => {
     if (state.closed) return;
     state.closed = true;
-    detach();
-    input.setRawMode(false);
-    input.pause();
-    output.write(LEAVE);
+    runAll([detach, () => input.setRawMode(false), () => input.pause(), () => output.write(LEAVE)]);
   };
 };
 

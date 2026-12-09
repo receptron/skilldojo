@@ -134,6 +134,24 @@ test("a terminal that fails while the screen opens is put back and the error is 
   assert.equal(process.listenerCount("exit"), exitListeners);
 });
 
+test("putting the terminal back carries on past a step that fails, and reports the first failure", async () => {
+  const { input, output, written, rawModes } = fakeTerminal();
+  const failing = Object.assign(input, {
+    setRawMode(mode: boolean) {
+      rawModes.push(mode);
+      if (!mode) throw new Error("cannot leave raw mode");
+      return failing;
+    },
+  });
+  const screen = openScreen(failing, output);
+  assert.throws(() => screen.close(), /cannot leave raw mode/);
+  assert.ok(failing.isPaused());
+  screen.close();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(written.join("").endsWith("\x1b[?25h\x1b[?1049l"));
+  assert.equal(failing.listenerCount("keypress"), 0);
+});
+
 test("skllz tui refuses without a terminal, and with --json", async () => {
   const home = path.join(root, "cli");
   const { skllz, json } = cliIn(home);
