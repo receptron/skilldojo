@@ -44,7 +44,7 @@ const fileEntrySchema = z.strictObject({ path: pathSchema, required });
 const skillEntrySchema = z.strictObject({ name: z.string().regex(NAME_PATTERN, NAME_RULE), required });
 const pluginEntrySchema = z.strictObject({
   name: z.string().min(1),
-  source: z.string().min(1).optional(),
+  source: z.string().min(1),
   version: z.string().min(1).optional(),
   required,
 });

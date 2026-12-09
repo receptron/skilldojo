@@ -5,7 +5,6 @@ import { isFolderPath, segmentsOf } from "../core/manifest.ts";
 import { SkllzError, errorMessage } from "../errors.ts";
 import { hashFile, isMissing } from "./files.ts";
 
-const SKIPPED_DIRS = new Set([".git", "node_modules"]);
 const MISSING: EntryFacts = { present: false };
 
 type Kind = "file" | "folder" | "other" | "absent";
@@ -38,8 +37,7 @@ const walkFolder = async (root: string, relative: string): Promise<Walked> => {
   const children = await Promise.all(
     entries.map(async (entry): Promise<Walked> => {
       const child = `${relative}/${entry.name}`;
-      if (entry.isDirectory())
-        return SKIPPED_DIRS.has(entry.name) ? { files: [], clean: true } : walkFolder(root, child);
+      if (entry.isDirectory()) return walkFolder(root, child);
       return entry.isFile() ? { files: [child], clean: true } : { files: [], clean: false };
     }),
   );

@@ -1,7 +1,7 @@
 import { resolveClosure, type Selected } from "./closure.ts";
 import type { Config } from "./config.ts";
 import { entryKey, NO_FACTS, type Facts } from "./facts.ts";
-import type { FileEntry } from "./manifest.ts";
+import { isFolderPath, type FileEntry } from "./manifest.ts";
 import { clashesOf, withAncestors, type Clash, type OutputNode } from "./nodes.ts";
 import { underRoot } from "./plugin-root.ts";
 import { PLUGIN_ROOT_PREFIX, references, skillOfReference, uncovered } from "./references.ts";
@@ -12,9 +12,11 @@ export type Copy = { source: string; skill: string; dir: string; hash: string; t
 export type FileCopy = { source: string; from: string; to: string; hash: string; entry: string; entryFrom: string };
 export type Collision = { to: string; from: string[] };
 export type Reference = { to: string; paths: string[] };
+export type FolderCopy = { source: string; from: string; to: string };
 export type ApplyPlan = {
   copies: Copy[];
   files: FileCopy[];
+  folders: FolderCopy[];
   collisions: Collision[];
   conflicts: Collision[];
   references: Reference[];
@@ -42,7 +44,15 @@ const copyOf = (config: Config, { scanned, pulledBy }: Selected): Copy => ({
   pulledBy: [...pulledBy].sort(),
 });
 
-const entryFiles = (item: Selected, entry: FileEntry, facts: Facts): { files: FileCopy[]; findings: Findings } => {
+type Declared = { files: FileCopy[]; folders: FolderCopy[]; findings: Findings };
+
+const folderOf = (source: string, pluginRoot: string, entry: FileEntry): FolderCopy[] => {
+  if (!isFolderPath(entry.path)) return [];
+  const to = entry.path.slice(0, -1);
+  return [{ source, from: underRoot(pluginRoot, to), to }];
+};
+
+const entryFiles = (item: Selected, entry: FileEntry, facts: Facts): Declared => {
   const { source, pluginRoot } = item.scanned;
   const found = facts.entries.get(entryKey({ source, pluginRoot, path: entry.path }));
   if (found?.present === true) {
@@ -54,13 +64,13 @@ const entryFiles = (item: Selected, entry: FileEntry, facts: Facts): { files: Fi
       entry: entry.path,
       entryFrom: underRoot(pluginRoot, entry.path),
     }));
-    return { files, findings: noFindings() };
+    return { files, folders: folderOf(source, pluginRoot, entry), findings: noFindings() };
   }
   const key = skillKey(item.scanned);
   const findings = noFindings();
   if (entry.required) findings.errors.push(`${key} needs ${entry.path}, which is missing in source ${source}`);
   else findings.warnings.push(`${key} can use ${entry.path}, which is missing in source ${source}; skipped`);
-  return { files: [], findings };
+  return { files: [], folders: [], findings };
 };
 
 const uniqueFiles = (files: readonly FileCopy[]): FileCopy[] =>
@@ -68,12 +78,18 @@ const uniqueFiles = (files: readonly FileCopy[]): FileCopy[] =>
     a.to.localeCompare(b.to),
   );
 
-const filesOf = (selected: readonly Selected[], facts: Facts): { files: FileCopy[]; findings: Findings } => {
+const uniqueFolders = (folders: readonly FolderCopy[]): FolderCopy[] =>
+  [...new Map(folders.map((folder) => [`${folder.source}\0${folder.from}`, folder])).values()].sort((a, b) =>
+    a.to.localeCompare(b.to),
+  );
+
+const filesOf = (selected: readonly Selected[], facts: Facts): Declared => {
   const results = selected.flatMap((item) =>
     (item.manifest?.files ?? []).map((entry) => entryFiles(item, entry, facts)),
   );
   return {
     files: uniqueFiles(results.flatMap((result) => result.files)),
+    folders: uniqueFolders(results.flatMap((result) => result.folders)),
     findings: merge(results.map((r) => r.findings)),
   };
 };
@@ -84,9 +100,8 @@ const externalFindings = (item: Selected, facts: Facts): Findings => {
   const key = skillKey(item.scanned);
   const findings = noFindings();
   (item.manifest?.plugins ?? []).forEach((entry) => {
-    const where = entry.source === undefined ? "" : ` (${entry.source})`;
     (entry.required ? findings.warnings : findings.notes).push(
-      `${key} needs plugin ${entry.name}${where}; ${NOT_CHECKED}`,
+      `${key} needs plugin ${entry.name} (${entry.source}); ${NOT_CHECKED}`,
     );
   });
   (item.manifest?.commands ?? [])
@@ -127,11 +142,14 @@ const referencesOf = (config: Config, selected: readonly Selected[]): Reference[
     .filter((reference) => reference.paths.length > 0)
     .sort((a, b) => a.to.localeCompare(b.to));
 
-const nodesOf = (copies: readonly Copy[], files: readonly FileCopy[]): OutputNode[] => [
+const nodesOf = (copies: readonly Copy[], files: readonly FileCopy[], folders: readonly FolderCopy[]): OutputNode[] => [
   ...copies.flatMap((copy) =>
     withAncestors({ path: `skills/${copy.to}`, kind: "skill", identity: `${copy.source}/${copy.skill}` }),
   ),
   ...files.flatMap((file) => withAncestors({ path: file.to, kind: "file", identity: `${file.source}/${file.from}` })),
+  ...folders.flatMap((folder) =>
+    withAncestors({ path: folder.to, kind: "folder", identity: `${folder.source}/${folder.from}/` }),
+  ),
 ];
 
 const asCollision = (clash: Clash): Collision => ({
@@ -156,14 +174,15 @@ export const buildPlan = (config: Config, scanned: readonly ScannedSkill[], fact
   const copies = closure.selected
     .map((item) => copyOf(config, item))
     .sort((a, b) => a.to.localeCompare(b.to) || a.source.localeCompare(b.source));
-  const { files, findings } = filesOf(closure.selected, facts);
+  const { files, folders, findings } = filesOf(closure.selected, facts);
   const external = merge(closure.selected.map((item) => externalFindings(item, facts)));
   const renamed = { ...noFindings(), warnings: renameWarnings(config, closure.selected) };
   const all = merge([{ ...closure, notes: [] }, findings, external, renamed]);
-  const clashes = clashesOf(nodesOf(copies, files));
+  const clashes = clashesOf(nodesOf(copies, files, folders));
   return {
     copies,
     files,
+    folders,
     collisions: clashes.filter((clash) => clash.kind === "skills").map(asCollision),
     conflicts: clashes.filter((clash) => clash.kind === "files").map(asCollision),
     references: referencesOf(config, closure.selected),

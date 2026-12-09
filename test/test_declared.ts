@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { entryKey, type EntryRequest } from "../src/core/facts.ts";
 import { inspectEntries } from "../src/io/declared.ts";
+import { writeOutput } from "../src/io/output.ts";
 import { isOnPath } from "../src/io/path-lookup.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "skllz-declared-"));
@@ -17,6 +18,7 @@ put("docs/a.md");
 put("tools/t/x.js");
 put("tools/t/sub/y.js");
 put("tools/t/.git/HEAD");
+put("tools/t/node_modules/m/index.js");
 put("plugins/fd/docs/b.md");
 put("linked/real.md");
 put("outside/secret.md");
@@ -38,7 +40,7 @@ const inspect = async (request: Omit<EntryRequest, "source">) => {
   return (await inspectEntries([full], () => root)).get(entryKey(full));
 };
 
-test("a file entry is present with its hash; a folder entry lists the files inside, skipping .git", async () => {
+test("a file entry is present with its hash; a folder entry lists every file inside", async () => {
   const file = await inspect({ pluginRoot: "", path: "docs/a.md" });
   assert.equal(file?.present, true);
   if (file?.present)
@@ -50,7 +52,7 @@ test("a file entry is present with its hash; a folder entry lists the files insi
   if (!folder?.present) assert.fail("folder should be present");
   assert.deepEqual(
     folder.files.map((item) => item.path),
-    ["tools/t/sub/y.js", "tools/t/x.js"],
+    ["tools/t/.git/HEAD", "tools/t/node_modules/m/index.js", "tools/t/sub/y.js", "tools/t/x.js"],
   );
   assert.match(folder.files[0]?.hash ?? "", /^[0-9a-f]{64}$/);
 });
@@ -105,4 +107,32 @@ test("on Windows, PATHEXT extensions are tried", async () => {
   writeFileSync(path.join(bin, "codex.CMD"), "");
   assert.equal(await isOnPath("codex", { PATH: bin, PATHEXT: ".EXE;.CMD" }, "win32"), true);
   assert.equal(await isOnPath("codex", { PATH: bin, PATHEXT: ".EXE" }, "win32"), false);
+});
+
+test("a declared file that changed since it was inspected stops the write", async () => {
+  const outDir = path.join(root, "out", "mine");
+  const stale = {
+    source: "s",
+    from: "docs/a.md",
+    to: "docs/a.md",
+    hash: "0".repeat(64),
+    entry: "docs/a.md",
+    entryFrom: "docs/a.md",
+  };
+  await assert.rejects(
+    writeOutput(outDir, "mine", { copies: [], files: [stale], folders: [] }, () => root),
+    /s\/docs\/a\.md changed while it was being copied/,
+  );
+  assert.equal(existsSync(outDir), false);
+});
+
+test("an empty folder entry is created in the output", async () => {
+  const outDir = path.join(root, "out", "folders");
+  await writeOutput(
+    outDir,
+    "mine",
+    { copies: [], files: [], folders: [{ source: "s", from: "empty", to: "empty" }] },
+    () => root,
+  );
+  assert.equal(existsSync(path.join(outDir, "empty")), true);
 });

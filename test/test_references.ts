@@ -39,6 +39,9 @@ test("a reference into another skill's folder names that skill", () => {
   assert.equal(skillOfReference("skills/godmode"), "godmode");
   assert.equal(skillOfReference("skillsx/godmode"), null);
   assert.equal(skillOfReference("docs/skills/godmode"), null);
+  ["skills/../x", "skills/-bad/SKILL.md", "skills/a b/SKILL.md", "skills/.hidden/x", "skills/"].forEach((reference) =>
+    assert.equal(skillOfReference(reference), null, reference),
+  );
 });
 
 test("coverage: exact path, folder on a segment boundary, skills, mentions", () => {

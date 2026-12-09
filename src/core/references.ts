@@ -1,4 +1,5 @@
 import { isFolderPath, type Manifest } from "./manifest.ts";
+import { isValidName } from "./names.ts";
 
 const REFERENCE = /\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"'`)\]>,;]*)/g;
 const TRAILING_PUNCTUATION = /[.:]+$/;
@@ -11,7 +12,10 @@ export const references = (text: string): string[] => {
   return [...new Set(paths.filter((path) => path !== "" && !path.includes("\\")))].sort();
 };
 
-export const skillOfReference = (reference: string): string | null => SKILL_FOLDER.exec(reference)?.[1] ?? null;
+export const skillOfReference = (reference: string): string | null => {
+  const name = SKILL_FOLDER.exec(reference)?.[1];
+  return name !== undefined && isValidName(name) ? name : null;
+};
 
 const coversPath = (entry: string, reference: string): boolean =>
   entry === reference || (isFolderPath(entry) && (reference.startsWith(entry) || `${reference}/` === entry));

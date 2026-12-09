@@ -1,9 +1,9 @@
 import { copyFile, cp, mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { MARKER_FILE, appliedRecord, pluginManifest, type Planned } from "../core/output.ts";
-import type { Copy, FileCopy } from "../core/plan.ts";
+import type { Copy, FileCopy, FolderCopy } from "../core/plan.ts";
 import { SkllzError, errorMessage } from "../errors.ts";
-import { pathExists, writeJsonAtomic } from "./files.ts";
+import { hashFile, pathExists, writeJsonAtomic } from "./files.ts";
 import { moveOwned, readOwner, removeOwned } from "./owned.ts";
 import { gitWorkTree } from "./git.ts";
 
@@ -28,7 +28,11 @@ const copyDeclared = async (root: string, file: FileCopy, staging: string): Prom
   const target = path.join(staging, ...file.to.split("/"));
   await mkdir(path.dirname(target), { recursive: true });
   await copyFile(path.join(root, ...file.from.split("/")), target);
+  if ((await hashFile(target)) !== file.hash)
+    throw new SkllzError(`${file.source}/${file.from} changed while it was being copied; run "skllz apply" again`);
 };
+
+type Writable = Planned & { folders: readonly FolderCopy[] };
 
 type SiblingRole = "staging" | "previous";
 const SIBLING_ROLES: readonly SiblingRole[] = ["staging", "previous"];
@@ -59,11 +63,14 @@ export const recoverOutput = async (outDir: string): Promise<string[]> => {
   return [`restored ${outDir} from an apply that was interrupted`];
 };
 
-const build = async (staging: string, plugin: string, planned: Planned, rootOf: (source: string) => string) => {
+const build = async (staging: string, plugin: string, planned: Writable, rootOf: (source: string) => string) => {
   await mkdir(path.dirname(staging), { recursive: true });
   await mkdir(staging);
   await writeJsonAtomic(path.join(staging, MARKER_FILE), appliedRecord(plugin, planned));
   await Promise.all(planned.copies.map((copy) => copySkill(rootOf(copy.source), copy, staging)));
+  await Promise.all(
+    planned.folders.map((folder) => mkdir(path.join(staging, ...folder.to.split("/")), { recursive: true })),
+  );
   await Promise.all(planned.files.map((file) => copyDeclared(rootOf(file.source), file, staging)));
   await writeJsonAtomic(path.join(staging, ".claude-plugin", "plugin.json"), pluginManifest(plugin));
 };
@@ -86,7 +93,7 @@ const discardStaging = (staging: string): Promise<void> => removeOwned(staging).
 export const writeOutput = async (
   outDir: string,
   plugin: string,
-  planned: Planned,
+  planned: Writable,
   rootOf: (source: string) => string,
 ): Promise<void> => {
   const staging = sibling(outDir, "staging");

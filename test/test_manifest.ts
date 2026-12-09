@@ -80,6 +80,7 @@ test("malformed manifests are refused with a reason", () => {
   refused({ version: 1, skills: [{ name: "a/b" }] }, /letters, digits/);
   refused({ version: 1, files: [{ path: "a", required: "yes" }] }, /required/);
   refused(null, /top level/);
+  refused({ version: 1, plugins: [{ name: "gate" }] }, /source/);
 });
 
 test("manifest text that is not JSON is refused", () => {

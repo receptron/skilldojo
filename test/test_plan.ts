@@ -152,6 +152,22 @@ test("one path from two sources with different files is a conflict", () => {
   assert.deepEqual(plan.conflicts, [{ to: "docs/g.md", from: ["a/docs/g.md", "b/Docs/G.md"] }]);
 });
 
+test("an empty folder entry is a folder in the plan, and conflicts with a file on its path", () => {
+  const config = configWith({
+    a: source({ skills: { x: { enabled: true } } }),
+    b: source({ skills: { y: { enabled: true } } }),
+  });
+  const emptyFolder = withDeps("a", "x", { files: [{ path: "docs/" }] });
+  const alone = buildPlan(config, [emptyFolder], facts({ "a||docs/": { present: true, files: [] } }));
+  assert.deepEqual([alone.folders, alone.conflicts], [[{ source: "a", from: "docs", to: "docs" }], []]);
+  const plan = buildPlan(
+    config,
+    [emptyFolder, withDeps("b", "y", { files: [{ path: "Docs" }] })],
+    facts({ "a||docs/": { present: true, files: [] }, "b||Docs": present("Docs") }),
+  );
+  assert.equal(plan.conflicts.length, 1);
+});
+
 test("skills that differ only in case collide", () => {
   const config = configWith({
     a: source({ skills: { review: { enabled: true } } }),
@@ -170,7 +186,7 @@ test("plugins are not checked yet; commands are looked up", () => {
       withDeps("a", "x", {
         plugins: [
           { name: "gate", source: "https://g/gate" },
-          { name: "extra", required: false },
+          { name: "extra", source: "extra@market", required: false },
         ],
         commands: [{ name: "codex" }, { name: "gh" }, { name: "jq", required: false }],
       }),
@@ -182,7 +198,7 @@ test("plugins are not checked yet; commands are looked up", () => {
     "a/x needs command codex, which is not on the PATH",
   ]);
   assert.deepEqual(plan.notes, [
-    "a/x needs plugin extra; not checked: skllz cannot read the installed plugins yet",
+    "a/x needs plugin extra (extra@market); not checked: skllz cannot read the installed plugins yet",
     "a/x needs command jq, which is not on the PATH",
   ]);
 });
