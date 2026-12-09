@@ -4,7 +4,7 @@ import { SKILL_FILE, discover } from "../core/discover.ts";
 import { MANIFEST_FILE } from "../core/manifest.ts";
 import { pluginRootOf } from "../core/plugin-root.ts";
 import type { ScannedSkill } from "../core/scanned.ts";
-import { errorMessage } from "../errors.ts";
+import { SkllzError, errorMessage } from "../errors.ts";
 import { hashSkill, listFiles, readTextIfExists } from "./files.ts";
 import { sourceRoot } from "./paths.ts";
 
@@ -47,16 +47,26 @@ export const scanEnabledSources = async (home: string, config: Config): Promise<
 
 export type AllScanned = { scanned: ScannedSkill[]; unreadable: string[] };
 
-const scanOrReport = async (home: string, named: Named): Promise<AllScanned> => {
+export const isReadFailure = (error: unknown): boolean =>
+  error instanceof SkllzError || (error instanceof Error && "code" in error && typeof error.code === "string");
+
+type ScanOne = (home: string, named: Named) => Promise<ScannedSkill[]>;
+
+const scanOrReport = async (home: string, named: Named, scanOne: ScanOne): Promise<AllScanned> => {
   try {
-    return { scanned: await scanNamed(home, named), unreadable: [] };
+    return { scanned: await scanOne(home, named), unreadable: [] };
   } catch (error) {
+    if (!isReadFailure(error)) throw error;
     return { scanned: [], unreadable: [`${named[0]} (${errorMessage(error)})`] };
   }
 };
 
-export const scanAllSources = async (home: string, config: Config): Promise<AllScanned> => {
-  const results = await Promise.all(Object.entries(config.sources).map((named) => scanOrReport(home, named)));
+export const scanAllSources = async (
+  home: string,
+  config: Config,
+  scanOne: ScanOne = scanNamed,
+): Promise<AllScanned> => {
+  const results = await Promise.all(Object.entries(config.sources).map((named) => scanOrReport(home, named, scanOne)));
   return {
     scanned: results.flatMap((result) => result.scanned),
     unreadable: results.flatMap((result) => result.unreadable),

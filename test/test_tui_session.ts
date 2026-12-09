@@ -8,7 +8,8 @@ import { runSession, saveUnchanged, type Session } from "../src/commands/tui.ts"
 import type { Config } from "../src/core/config.ts";
 import { initialState, type KeyPress } from "../src/core/tui.ts";
 import { loadConfig, saveConfig } from "../src/io/config-store.ts";
-import { scanAllSources, scanEnabledSources } from "../src/io/scan.ts";
+import { isReadFailure, scanAllSources, scanEnabledSources } from "../src/io/scan.ts";
+import { SkllzError } from "../src/errors.ts";
 import { openScreen } from "../src/io/terminal.ts";
 import { cliIn } from "./cli-harness.ts";
 import { configWith, source } from "./helpers.ts";
@@ -181,4 +182,26 @@ test("every source is read for the view, and one that cannot be read is named in
   await assert.rejects(scanEnabledSources(path.join(root, "scan-home"), config));
   const onlyOff = configWith({ off: source({ kind: "path", location: folder, enabled: false }) });
   assert.deepEqual(await scanEnabledSources(path.join(root, "scan-home"), onlyOff), []);
+});
+
+test("only a failure to read files counts as an unreadable source; anything else still stops", () => {
+  assert.ok(isReadFailure(Object.assign(new Error("no such file"), { code: "ENOENT" })));
+  assert.ok(isReadFailure(new SkllzError("cannot read")));
+  assert.ok(!isReadFailure(new TypeError("x is undefined")));
+  assert.ok(!isReadFailure(Object.assign(new Error("odd"), { code: 7 })));
+  assert.ok(!isReadFailure("text"));
+});
+
+test("an unexpected error while reading sources for the view stops it instead of hiding the source", async () => {
+  const config = configWith({ a: source() });
+  await assert.rejects(
+    scanAllSources(root, config, async () => {
+      throw new TypeError("bug");
+    }),
+    /bug/,
+  );
+  const reported = await scanAllSources(root, config, async () => {
+    throw Object.assign(new Error("gone"), { code: "ENOENT" });
+  });
+  assert.deepEqual(reported, { scanned: [], unreadable: ["a (gone)"] });
 });
