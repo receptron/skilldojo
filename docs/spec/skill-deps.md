@@ -74,7 +74,7 @@ The **plugin root** is the folder `${CLAUDE_PLUGIN_ROOT}` pointed at while the s
 Path rules, checked before anything is read:
 
 - relative, with `/` as the separator (also on Windows), no empty segment, no `.` or `..` segment, no leading `/`, no drive letter, no `~`, no `\`;
-- not a **reserved path** of the output plugin: `.claude-plugin`, `.skllz-output.json`, `skills`, or anything under them. A skill's own folder is copied by the skill, never by a `files` entry;
+- not a **reserved path** of the output plugin: `.claude-plugin`, `.skllz-output.json`, `skills`, or anything under them, compared as [output paths](#conflicts) are (so `Skills/x` and `.CLAUDE-PLUGIN/plugin.json` are reserved too). A skill's own folder is copied by the skill, never by a `files` entry;
 - **no symbolic links**: neither the path itself, nor any folder on the way to it, nor (for a folder entry) anything inside it. Only regular files and folders are copied;
 - must exist in the source.
 
@@ -138,12 +138,12 @@ The plan is computed from the configuration and the sources every time; dependen
 
 1. **skills** — starting from the skills that are on, every required `skills` entry is followed, **transitively**: a pulled-in skill's own manifest is applied too, and a cycle simply ends where a skill is already in the plan. A skill that is off but required is **pulled in**: copied as if it were on, under its configured `as` if it has one. `list` and `status` show it as pulled in by the skill that needs it (`[+] godmode  <- needed by mortal`), computed the same way; switching the dependent skill off makes it disappear again.
 2. **files** — for every skill in the plan, each `files` entry is copied into the output plugin **at the same relative path** (`docs/ui-design.md` -> `<output>/docs/ui-design.md`), so `${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md` resolves inside the new plugin exactly as it did inside the old one. Entries from several skills of one source are merged, and a file is copied once however many entries cover it.
-3. **plugins** — compared with the plugins Claude Code has installed and enabled. Until skllz can read those (#6), every `plugins` entry is reported as a note naming `source`, marked not checked. skllz never installs a plugin.
+3. **plugins** — compared with the plugins Claude Code has installed and enabled. Until skllz can read those (#6), presence is not checked: a required entry is still a warning and an optional one a note, as in the table, each naming `source` and saying it was not checked. skllz never installs a plugin.
 4. **commands** — looked up on the PATH, the way the shell would. For `npx`-style entries only the runner (`npx`) is looked up; skllz does not download the package.
 
 ### Conflicts
 
-- **The same output path from two sources.** Two copied files whose paths are equal after Unicode NFC normalisation and case folding (so `Docs/Guide.md` and `docs/guide.md` are one path, as they are on macOS and Windows) stop `apply` when they come from different sources, naming both, like a skill name collision. Version 1 has no renaming for files; turn one of the skills off. Within one source, the same path is the same file.
+- **One output path, two things.** Every path in the output plugin (skill folders `skills/<name>/`, dependency files, the reserved paths) is compared after Unicode NFC normalisation and case folding, so `Docs/Guide.md` and `docs/guide.md`, or skills named `Review` and `review`, are one path, as they are on macOS and Windows. Two copies that land on one path stop `apply`, naming both, like a skill name collision, unless they are the very same file: the same source and the same path, byte for byte. Version 1 has no renaming for files; turn one of the skills off.
 - **A file path that equals a skill folder** cannot happen: `skills/` is reserved.
 - **A pulled-in skill whose name collides** is a normal skill name collision.
 - A skill renamed with `as` keeps its files; but references to it written as `/old-name` or `skills/old-name/` in other skills are not rewritten. `apply` warns when a renamed skill is named in another copied skill's `skills` list.
@@ -163,11 +163,11 @@ Compares the manifest with `SKILL.md` and exits non-zero on any of:
 - a `skills` entry naming a skill that does not exist in the source;
 - a malformed manifest.
 
-It is meant for a skill repository's CI, so a skill cannot start needing a file without saying so. References to skills written as `/name` and to commands are reported as **suggestions**, not failures: prose mentions them too often for a check to be reliable.
+It is meant for a skill repository's CI, so a skill cannot start needing a file without saying so. Mentions of a sibling skill written as `/<name>` that no `skills` entry names are printed as `suggestion:` lines and never change the exit status: prose mentions skills too often for a check to be reliable. Commands are not scanned for.
 
 ### `skllz deps suggest <skill-folder>`
 
-Writes a first `skill-deps.json` from what it finds: every reference into `files` (a reference ending in `/` as a folder entry), every reference under `skills/<name>/` into `skills` as required, and every `/<name>` that matches a sibling skill into `skills` as optional. The author then moves reading material to `mentions` and marks what is optional.
+Writes a first `skill-deps.json` from what it finds: every reference that obeys the path rules into `files` (a reference ending in `/` as a folder entry; one that breaks a rule, such as `../outside`, is reported and left out), every reference under `skills/<name>/` into `skills` as required, and every `/<name>` that matches a sibling skill into `skills` as optional. The author then moves reading material to `mentions` and marks what is optional.
 
 ## Declaring for someone else's skill
 
@@ -187,7 +187,7 @@ Precedence, per skill: the configuration entry replaces the shipped `skill-deps.
 
 ## What skllz keeps
 
-So that `status` can tell whether the plugin is up to date, the record skllz writes into `.skllz-output.json` lists, besides each copied skill, each copied dependency file with its source, its path and the hash of its content, and each pulled-in skill with the skill that pulled it in. A change upstream to a copied file then makes `status` say the plugin is behind, as a changed skill does.
+`.skllz-output.json` is skllz's own file, and its exact layout is not part of this spec. What it must hold: so that `status` can tell whether the plugin is up to date, the record lists, besides each copied skill, each copied dependency file with its source, its path and the hash of its content, and each pulled-in skill with the skill that pulled it in. A change upstream to a copied file then makes `status` say the plugin is behind, as a changed skill does.
 
 ## Examples
 
