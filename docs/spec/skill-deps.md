@@ -67,14 +67,18 @@ Files and folders **of the same plugin** (the same source repository) the skill 
 | field | type | default | meaning |
 |---|---|---|---|
 | `path` | string | — | Relative to the plugin root, the folder `${CLAUDE_PLUGIN_ROOT}` points at. A path ending in `/` is a folder, taken whole. |
-| `required` | boolean | `true` | Whether the skill fails without it. |
+| `required` | boolean | `true` | Whether the skill fails without it. See [Required](#required-what-it-changes). |
+
+The **plugin root** is the folder `${CLAUDE_PLUGIN_ROOT}` pointed at while the skill lived in its plugin: the nearest folder at or above the skill's folder, inside the source, that holds `.claude-plugin/plugin.json`; if there is none, the root of the source. For a marketplace (`--skills-dir plugins/frontend-design/skills`) that is `plugins/frontend-design`, not the repository root. `files` and `mentions` paths are relative to it, and are copied to the same path relative to the output plugin.
 
 Path rules, checked before anything is read:
 
-- relative, with `/` as the separator (also on Windows);
-- no `..` segment, no leading `/`, no drive letter, no `~`;
-- after resolving symbolic links, inside the plugin root;
-- must exist in the source. A missing required file is an error; a missing optional one a warning.
+- relative, with `/` as the separator (also on Windows), no empty segment, no `.` or `..` segment, no leading `/`, no drive letter, no `~`, no `\`;
+- not a **reserved path** of the output plugin: `.claude-plugin`, `.skllz-output.json`, `skills`, or anything under them. A skill's own folder is copied by the skill, never by a `files` entry;
+- **no symbolic links**: neither the path itself, nor any folder on the way to it, nor (for a folder entry) anything inside it. Only regular files and folders are copied;
+- must exist in the source.
+
+A path that breaks a rule is a malformed manifest. A path that is missing or contains a symbolic link follows [Required](#required-what-it-changes).
 
 ### `skills`
 
@@ -115,26 +119,46 @@ Paths that appear in `SKILL.md` as `${CLAUDE_PLUGIN_ROOT}/...` but are **not** n
 
 The rules below are what skllz implements; another tool is free to implement any subset, but must not treat an unknown version as version 1.
 
+### Required: what it changes
+
+skllz can supply files and skills, so for those a missing required entry stops `apply`. It cannot supply plugins or commands, so for those `required` only changes how loudly it is reported; `apply` goes on either way.
+
+| list | required, missing | optional, missing |
+|---|---|---|
+| `files` | error: `apply` stops, naming skill and path | warning; the entry is skipped |
+| `skills` | pulled in (below); error if the skill does not exist in the source | warning if the skill is off or does not exist |
+| `plugins` | warning naming `source` | note |
+| `commands` | warning | note |
+
+"Missing" for a file includes a path that contains a symbolic link. Warnings and notes are reported by `apply`, `apply --dry-run` and `status` like every other warning, and are hidden by `apply --yes`.
+
 ### On `apply`
 
-For every skill that is on:
+The plan is computed from the configuration and the sources every time; dependency resolution **never changes the configuration** (no `enabled`, no `as` is written).
 
-1. **files** — each `files` entry is copied into the output plugin **at the same relative path** (`docs/ui-design.md` -> `<output>/docs/ui-design.md`), so `${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md` resolves inside the new plugin exactly as it did inside the old one. Entries from several skills are merged; the same path declared twice from the same source is copied once.
-2. **skills** — a required skill that is off is **pulled in**: copied as if it were on, and shown in `list` as pulled in by the skill that needs it (`[+] godmode  <- needed by mortal`). An optional one that is off produces a warning only.
-3. **plugins** — compared with the installed and enabled plugins (#6). A required plugin that is not installed is a warning naming `source`; skllz never installs it.
-4. **commands** — looked up on the PATH. A required command that is missing is a warning. For `npx`-style entries skllz does not download the package.
+1. **skills** — starting from the skills that are on, every required `skills` entry is followed, **transitively**: a pulled-in skill's own manifest is applied too, and a cycle simply ends where a skill is already in the plan. A skill that is off but required is **pulled in**: copied as if it were on, under its configured `as` if it has one. `list` and `status` show it as pulled in by the skill that needs it (`[+] godmode  <- needed by mortal`), computed the same way; switching the dependent skill off makes it disappear again.
+2. **files** — for every skill in the plan, each `files` entry is copied into the output plugin **at the same relative path** (`docs/ui-design.md` -> `<output>/docs/ui-design.md`), so `${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md` resolves inside the new plugin exactly as it did inside the old one. Entries from several skills of one source are merged, and a file is copied once however many entries cover it.
+3. **plugins** — compared with the plugins Claude Code has installed and enabled. Until skllz can read those (#6), every `plugins` entry is reported as a note naming `source`, marked not checked. skllz never installs a plugin.
+4. **commands** — looked up on the PATH, the way the shell would. For `npx`-style entries only the runner (`npx`) is looked up; skllz does not download the package.
 
 ### Conflicts
 
-- **The same output path from two sources with different content** (two plugins both ship `docs/guide.md`) stops `apply` and names both, like a skill name collision. Version 1 has no renaming for files; turn one of the skills off.
+- **The same output path from two sources.** Two copied files whose paths are equal after Unicode NFC normalisation and case folding (so `Docs/Guide.md` and `docs/guide.md` are one path, as they are on macOS and Windows) stop `apply` when they come from different sources, naming both, like a skill name collision. Version 1 has no renaming for files; turn one of the skills off. Within one source, the same path is the same file.
+- **A file path that equals a skill folder** cannot happen: `skills/` is reserved.
 - **A pulled-in skill whose name collides** is a normal skill name collision.
-- A skill renamed with `as` keeps its files; but references to it written as `/old-name` in other skills are not rewritten. `apply` warns when a renamed skill is named in another copied skill's `skills` list.
+- A skill renamed with `as` keeps its files; but references to it written as `/old-name` or `skills/old-name/` in other skills are not rewritten. `apply` warns when a renamed skill is named in another copied skill's `skills` list.
+
+### Recognising a reference
+
+A **reference** in `SKILL.md` is the text `${CLAUDE_PLUGIN_ROOT}/` followed by a path: every character up to the first whitespace, quote (`"` `'` `` ` ``), `)`, `]`, `>`, `,` or `;`, with any trailing `.` or `:` removed. Nothing else is a reference: `${CLAUDE_PLUGIN_ROOT}` with no `/` after it, a bare relative path, or a path with `\`.
+
+A reference under `skills/<name>/` (another skill's folder, as in `mortal` reading `skills/godmode/SKILL.md`) is **covered** by a `skills` entry naming `<name>`: the skill is copied to that very folder of the output plugin, unless it is renamed with `as` (then `apply` warns, see [Conflicts](#conflicts)). Any other reference is **covered** when it equals a `files` or `mentions` path, or lies inside a folder entry: the folder path (which ends in `/`) is a prefix of it, so `tools/foo/` covers `tools/foo/bar` and `tools/foo/` itself but not `tools/foobar`. A reference that ends in `/` is covered only by a folder entry for the same folder or one above it.
 
 ### Drift check: `skllz deps check <skill-folder>...`
 
 Compares the manifest with `SKILL.md` and exits non-zero on any of:
 
-- a `${CLAUDE_PLUGIN_ROOT}/<path>` in `SKILL.md` that is covered by neither `files` (as the path itself, or under a folder entry) nor `mentions`;
+- a reference in `SKILL.md` that is not covered;
 - a `files` or `mentions` entry whose path does not exist in the source;
 - a `skills` entry naming a skill that does not exist in the source;
 - a malformed manifest.
@@ -143,7 +167,7 @@ It is meant for a skill repository's CI, so a skill cannot start needing a file 
 
 ### `skllz deps suggest <skill-folder>`
 
-Writes a first `skill-deps.json` from what it finds: every `${CLAUDE_PLUGIN_ROOT}/...` path into `files`, every `/<name>` that matches a sibling skill into `skills` as optional. The author then moves reading material to `mentions` and marks what is optional.
+Writes a first `skill-deps.json` from what it finds: every reference into `files` (a reference ending in `/` as a folder entry), every reference under `skills/<name>/` into `skills` as required, and every `/<name>` that matches a sibling skill into `skills` as optional. The author then moves reading material to `mentions` and marks what is optional.
 
 ## Declaring for someone else's skill
 
@@ -159,7 +183,11 @@ When a source does not ship manifests, the skllz user can write them in the conf
 }
 ```
 
-Precedence, per skill: the configuration entry replaces the shipped `skill-deps.json` entirely (no merging, so what applies is always one readable object). `status` says which one is in effect.
+Precedence, per skill: the configuration entry replaces the shipped `skill-deps.json` entirely (no merging, so what applies is always one readable object). `status` says which one is in effect. The entry is validated by the same rules as the file; an invalid one is a configuration error, never silently dropped.
+
+## What skllz keeps
+
+So that `status` can tell whether the plugin is up to date, the record skllz writes into `.skllz-output.json` lists, besides each copied skill, each copied dependency file with its source, its path and the hash of its content, and each pulled-in skill with the skill that pulled it in. A change upstream to a copied file then makes `status` say the plugin is behind, as a changed skill does.
 
 ## Examples
 
@@ -200,5 +228,5 @@ A JSON Schema for version 1 will be published at `schema/skill-deps.v1.json` in 
 Settled while this spec was a draft; change them here, with the reason, if they turn out wrong.
 
 1. **The file is `skill-deps.json`.** It says what it is and is unlikely to clash with another tool's file. If Agent Skills adopts a convention for the same information, skllz follows it and reads this name as well.
-2. **`required` defaults to `true`, in every list.** A forgotten `required` then fails loudly (`apply` stops on a missing file) instead of quietly producing a skill that does not work. Only what a skill can do without is written `"required": false`.
+2. **`required` defaults to `true`, in every list.** A forgotten `required` then errs on the loud side: a missing file or skill stops `apply`, and a missing plugin or command is a warning rather than a note (see [Required](#required-what-it-changes)). Only what a skill can do without is written `"required": false`.
 3. **Version 1 has no skill dependencies across sources.** `skills` names skills of the same source only. A skill that needs a skill of another plugin says so with a `plugins` entry; a cross-source `skills` entry can be added in a later version if it is asked for.
