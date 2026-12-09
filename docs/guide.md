@@ -144,7 +144,7 @@ skills on: 7
 warning: 1 skill(s) refer to plugin files that are not copied; "skllz apply --dry-run" lists them
 ```
 
-`up to date` means the folder holds exactly what the configuration selects, with the same content. After an `on`, `off` or an upstream change it says `behind the config: run "skllz apply"`.
+`up to date` means the last `apply` wrote exactly what the configuration selects now, from the same content: skllz compares the record it keeps in `.skllz-output.json` with the current selection and the hashes of the selected skills in the sources. It does not re-read the copied files, so an edit made by hand inside the plugin folder does not show here (and is replaced by the next `apply`). After an `on`, an `off`, or an upstream change to a skill that is on, it says `behind the config: run "skllz apply"`.
 
 ## Two skills with one name
 
@@ -201,7 +201,7 @@ A source you trust to follow fully can take new skills as on: set `"newSkills": 
 
 Some skills are not only a `SKILL.md`. centaur's `ui-review` reads `${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md`, a file that lives in the plugin, outside the skill's folder. Lifted out alone, the skill would point at a file that is not there.
 
-skllz does not hide this. Every such reference is listed by `apply --dry-run` and `apply`, and summarised by `status`. Today you have two choices for such a skill:
+skllz does not hide this. Every such reference is listed by `apply --dry-run` and `apply` (unless `--yes` hides warnings), and summarised by `status`. Today you have two choices for such a skill:
 
 - keep using it from its plugin installed through Claude Code, and leave it off in skllz; or
 - use it from skllz knowing which file it will miss.
@@ -239,9 +239,17 @@ The short version: plugins keep a skill and its files together but give you no c
 
 ## Undoing everything
 
+skllz has no uninstall command yet. It touched two places, both shown by `skllz status`:
+
+- **the plugin folder**, on the `plugin:` line (`~/.claude/skills/my-skills` unless you changed `plugin.outDir`). Before removing it, check that it holds `.skllz-output.json`, the marker skllz writes into folders it owns. If an `apply` was interrupted, there may also be `.my-skills.skllz-staging` or `.my-skills.skllz-previous` next to it, with the same marker; they go too.
+- **`~/.skllz`** (or `SKLLZ_HOME` if you set it), on the `config:` line: the configuration and the clones. A source added from a local folder was read in place and is not inside it.
+
+With the default paths, after checking the marker:
+
 ```sh
-rm -rf ~/.claude/skills/my-skills   # the plugin skllz wrote
-rm -rf ~/.skllz                     # the configuration and the clones
+ls ~/.claude/skills/my-skills/.skllz-output.json   # must exist; otherwise the folder is not skllz's
+rm -rf ~/.claude/skills/my-skills ~/.claude/skills/.my-skills.skllz-staging ~/.claude/skills/.my-skills.skllz-previous
+rm -rf ~/.skllz
 ```
 
 Nothing else on your machine was touched.
