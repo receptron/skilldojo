@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, type Dirent } from "node:fs";
-import { mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SkllzError, errorMessage } from "../errors.ts";
 
@@ -15,6 +15,17 @@ export const pathExists = async (target: string): Promise<boolean> => {
     return true;
   } catch (error) {
     if (isMissing(error)) return false;
+    throw new SkllzError(`cannot check ${target}: ${errorMessage(error)}`);
+  }
+};
+
+export type EntryKind = "absent" | "symlink" | "other";
+
+export const entryKind = async (target: string): Promise<EntryKind> => {
+  try {
+    return (await lstat(target)).isSymbolicLink() ? "symlink" : "other";
+  } catch (error) {
+    if (isMissing(error)) return "absent";
     throw new SkllzError(`cannot check ${target}: ${errorMessage(error)}`);
   }
 };

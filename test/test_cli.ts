@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -193,6 +203,33 @@ test("--json covers help and version", async () => {
   assert.deepEqual(Object.keys((await json("--version")) ?? {}), ["version"]);
   const help = await json("--help");
   assert.ok(typeof help === "object" && help !== null && "usage" in help && Array.isArray(help.usage));
+});
+
+const trySymlink = (target: string, link: string): boolean => {
+  try {
+    symlinkSync(target, link, "dir");
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("a symbolic link at the output, dangling or not, is left alone", async (t) => {
+  const configFile = path.join(home, ".skllz", "config.json");
+  const config = JSON.parse(readFileSync(configFile, "utf8"));
+  const link = path.join(root, "linked-out");
+  if (!trySymlink(path.join(root, "nowhere"), link)) return t.skip("symbolic links are not permitted here");
+  writeFileSync(configFile, JSON.stringify({ ...config, plugin: { name: "mine", outDir: link } }));
+  const dangling = await skllz("apply");
+  assert.equal(dangling.code, 1);
+  assert.match(dangling.stderr, /was not written by skllz/);
+  assert.ok(lstatSync(link).isSymbolicLink());
+  rmSync(link);
+  assert.ok(trySymlink(outDir, link));
+  assert.equal((await skllz("apply")).code, 1);
+  assert.ok(lstatSync(link).isSymbolicLink());
+  rmSync(link);
+  writeFileSync(configFile, JSON.stringify(config));
 });
 
 test("user errors exit 1 with a message, also as JSON", async () => {

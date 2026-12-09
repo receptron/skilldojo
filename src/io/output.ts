@@ -3,13 +3,14 @@ import path from "node:path";
 import { MARKER_FILE, appliedRecord, appliedSchema, pluginManifest, type Applied } from "../core/output.ts";
 import type { Copy } from "../core/plan.ts";
 import { SkllzError, errorMessage } from "../errors.ts";
-import { parseJsonText, pathExists, readTextIfExists, writeJsonAtomic } from "./files.ts";
+import { entryKind, parseJsonText, pathExists, readTextIfExists, writeJsonAtomic } from "./files.ts";
 import { gitWorkTree } from "./git.ts";
 
 export type OutputOwner = { kind: "absent" } | { kind: "ours"; applied: Applied } | { kind: "foreign" };
 
 export const readOutputOwner = async (outDir: string): Promise<OutputOwner> => {
-  if (!(await pathExists(outDir))) return { kind: "absent" };
+  const kind = await entryKind(outDir);
+  if (kind !== "other") return { kind: kind === "absent" ? "absent" : "foreign" };
   const markerFile = path.join(outDir, MARKER_FILE);
   const text = await readTextIfExists(markerFile);
   if (text === null) return { kind: "foreign" };
@@ -49,7 +50,7 @@ const removeIfOurs = async (dir: string): Promise<void> => {
 
 export const pendingRecovery = async (outDir: string): Promise<string[]> => {
   const dirs = SIBLING_ROLES.map((role) => sibling(outDir, role));
-  const present = await Promise.all(dirs.map(pathExists));
+  const present = await Promise.all(dirs.map(async (dir) => (await entryKind(dir)) !== "absent"));
   return dirs
     .filter((__dir, index) => present[index])
     .map((dir) => `${dir} is left from an interrupted apply; "skllz apply" will clean it up`);
@@ -83,7 +84,7 @@ const build = async (staging: string, plugin: string, copies: readonly Copy[], r
 
 const swapInto = async (staging: string, outDir: string): Promise<void> => {
   const previous = sibling(outDir, "previous");
-  const existed = await pathExists(outDir);
+  const existed = (await entryKind(outDir)) !== "absent";
   if (existed) await rename(outDir, previous);
   try {
     await rename(staging, outDir);
