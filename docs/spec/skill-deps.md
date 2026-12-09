@@ -73,7 +73,7 @@ The **plugin root** is the folder `${CLAUDE_PLUGIN_ROOT}` pointed at while the s
 
 Path rules, checked before anything is read:
 
-- relative, with `/` as the separator (also on Windows), no empty segment, no `.` or `..` segment, no leading `/`, no drive letter, no `~`, no `\`;
+- one or more non-empty segments joined by `/` (also on Windows), optionally followed by a single `/` that marks a folder; no `.` or `..` segment, no leading `/`, no drive letter, no `~`, no `\`;
 - not a **reserved path** of the output plugin: `.claude-plugin`, `.skllz-output.json`, `skills`, or anything under them, compared as [output paths](#conflicts) are (so `Skills/x` and `.CLAUDE-PLUGIN/plugin.json` are reserved too). A skill's own folder is copied by the skill, never by a `files` entry;
 - **no symbolic links**: neither the path itself, nor any folder on the way to it, nor (for a folder entry) anything inside it. Only regular files and folders are copied;
 - must exist in the source.
@@ -143,7 +143,7 @@ The plan is computed from the configuration and the sources every time; dependen
 
 ### Conflicts
 
-- **One output path, two things.** Every path in the output plugin (skill folders `skills/<name>/`, dependency files, the reserved paths) is compared after Unicode NFC normalisation and case folding, so `Docs/Guide.md` and `docs/guide.md`, or skills named `Review` and `review`, are one path, as they are on macOS and Windows. Two copies that land on one path stop `apply`, naming both, like a skill name collision, unless they are the very same file: the same source and the same path, byte for byte. Version 1 has no renaming for files; turn one of the skills off.
+- **One output path, two things.** Every path in the output plugin (skill folders `skills/<name>/`, dependency files, the reserved paths) is compared after Unicode NFC normalisation followed by the locale-independent Unicode lowercase mapping (JavaScript's `toLowerCase()`), so `Docs/Guide.md` and `docs/guide.md`, or skills named `Review` and `review`, are one path, as they are on macOS and Windows. Two copies that land on one path stop `apply`, naming both, like a skill name collision, unless they are the very same file: the same source and the same path, byte for byte. Folder entries are expanded into the files they contain before this comparison, so two folders may overlap; but a copied **file** whose path is a folder of another copied file (`docs` and `docs/guide.md`) is a conflict too. All of this is decided on the plan, before anything is copied. Version 1 has no renaming for files; turn one of the skills off.
 - **A file path that equals a skill folder** cannot happen: `skills/` is reserved.
 - **A pulled-in skill whose name collides** is a normal skill name collision.
 - A skill renamed with `as` keeps its files; but references to it written as `/old-name` or `skills/old-name/` in other skills are not rewritten. `apply` warns when a renamed skill is named in another copied skill's `skills` list.
