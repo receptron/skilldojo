@@ -128,7 +128,7 @@ The result is an ordinary plugin folder:
     docx/  frontend-design/  issue-draft/  pdf/  react-best-practices/  ui-review/  xlsx/
 ```
 
-In the next session the skills appear as `my-skills:pdf`, `my-skills:ui-review` and so on: the handful you picked, in one namespace, instead of every skill of four sources.
+In the next session the skills should appear as `my-skills:pdf`, `my-skills:ui-review` and so on: the handful you picked, in one namespace, instead of every skill of four sources. (That Claude Code loads this folder end to end has not been verified yet; see the README's [Limitations](../README.md#limitations).)
 
 ### 5. Check
 
@@ -210,7 +210,7 @@ Copying those files along (a small manifest of what each skill needs, resolved o
 
 ## Living next to installed plugins
 
-The plugin skllz writes is loaded **in addition to** whatever you installed through Claude Code or with `skills`. If centaur is also installed as a plugin, the session has both `centaur:ui-review` and `my-skills:ui-review`. For now, switch the installed copy off yourself:
+The plugin skllz writes is meant to be loaded **in addition to** whatever you installed through Claude Code or with `skills`. If centaur is also installed as a plugin, the session has both `centaur:ui-review` and `my-skills:ui-review`. For now, switch the installed copy off yourself:
 
 ```console
 $ claude plugin list
@@ -241,14 +241,19 @@ The short version: plugins keep a skill and its files together but give you no c
 
 skllz has no uninstall command yet. It touched two places, both shown by `skllz status`:
 
-- **the plugin folder**, on the `plugin:` line (`~/.claude/skills/my-skills` unless you changed `plugin.outDir`). Before removing it, check that it holds `.skllz-output.json`, the marker skllz writes into folders it owns. If an `apply` was interrupted, there may also be `.my-skills.skllz-staging` or `.my-skills.skllz-previous` next to it, with the same marker; they go too.
+- **the plugin folder**, on the `plugin:` line (`~/.claude/skills/my-skills` unless you changed `plugin.outDir`). If an `apply` was interrupted, there may also be `.my-skills.skllz-staging` or `.my-skills.skllz-previous` next to it. skllz owns each of these only if it is a real folder (not a symbolic link) holding `.skllz-output.json` as a regular file, the marker skllz writes into its own folders; remove only those, and look at anything else before touching it.
 - **`~/.skllz`** (or `SKLLZ_HOME` if you set it), on the `config:` line: the configuration and the clones. A source added from a local folder was read in place and is not inside it.
 
-With the default paths, after checking the marker:
+With the default paths, this removes each of the three folders only when it carries the marker, and names any it leaves alone:
 
 ```sh
-ls ~/.claude/skills/my-skills/.skllz-output.json   # must exist; otherwise the folder is not skllz's
-rm -rf ~/.claude/skills/my-skills ~/.claude/skills/.my-skills.skllz-staging ~/.claude/skills/.my-skills.skllz-previous
+for dir in ~/.claude/skills/my-skills ~/.claude/skills/.my-skills.skllz-staging ~/.claude/skills/.my-skills.skllz-previous; do
+  if [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$dir/.skllz-output.json" ] && [ ! -L "$dir/.skllz-output.json" ]; then
+    rm -rf "$dir"
+  elif [ -e "$dir" ] || [ -L "$dir" ]; then
+    echo "left alone, not skllz's: $dir"
+  fi
+done
 rm -rf ~/.skllz
 ```
 
