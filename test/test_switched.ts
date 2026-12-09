@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InstalledPlugin } from "../src/core/installed.ts";
+import { switchPlugin } from "../src/io/claude.ts";
 import {
   emptySwitched,
   isPluginId,
@@ -113,6 +114,16 @@ test("the record follows each step, per id and scope", () => {
 
 test("the record file: strict, ids and scopes checked", () => {
   assert.equal(parseSwitched(recorded("a@m")).ok, true);
+  assert.equal(
+    parseSwitched({
+      version: 1,
+      plugins: [
+        { id: "a@m", scope: "user" },
+        { id: "a@m", scope: "local" },
+      ],
+    }).ok,
+    true,
+  );
   [
     null,
     [],
@@ -122,5 +133,23 @@ test("the record file: strict, ids and scopes checked", () => {
     { version: 1, plugins: [{ id: "a@m", scope: "managed" }] },
     { version: 1, plugins: [{ id: "a@m", scope: "user", extra: 1 }] },
     { version: 1, plugins: [], extra: 1 },
+    {
+      version: 1,
+      plugins: [
+        { id: "a@m", scope: "user" },
+        { id: "a@m", scope: "user" },
+      ],
+    },
   ].forEach((value) => assert.equal(parseSwitched(value).ok, false, JSON.stringify(value)));
+});
+
+test("the switch itself refuses an id or scope a shell could read, before running anything", async () => {
+  const nowhere = { env: { PATH: "/nonexistent" } };
+  const cases = [
+    { kind: "disable" as const, id: "a@m&calc", scope: "user" },
+    { kind: "enable" as const, id: "a@m", scope: "user;calc" },
+    { kind: "enable" as const, id: "a@m", scope: "managed" },
+  ];
+  const results = await Promise.all(cases.map((change) => switchPlugin(change, nowhere)));
+  results.forEach((result) => assert.deepEqual(result.ok ? null : result.error.startsWith("refusing to run"), true));
 });

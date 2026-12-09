@@ -18,6 +18,7 @@ const [state, calls] = [process.env.FAKE_STATE, process.env.FAKE_CALLS];
 const args = process.argv.slice(2);
 fs.appendFileSync(calls, JSON.stringify(args) + "\\n");
 const plugins = JSON.parse(fs.readFileSync(state, "utf8"));
+if (args.join(" ") === "plugin list --json" && process.env.FAKE_GARBAGE) { process.stdout.write("Loading…"); process.exit(0); }
 if (args.join(" ") === "plugin list --json") { process.stdout.write(JSON.stringify(plugins)); process.exit(0); }
 const [, kind, flag, scope, id] = args;
 const recordFile = process.env.FAKE_RECORD;
@@ -196,4 +197,12 @@ test("a plugin installed in two scopes is switched off and back in both", async 
     "plugin enable --scope project centaur@m",
   ]);
   assert.deepEqual(recorded(), []);
+});
+
+test("output from claude that is not the list stops the command; nothing switched or recorded", async () => {
+  const off = await skllzWith({ FAKE_GARBAGE: "1" })("plugins", "off", "centaur@m");
+  assert.equal(off.code, 1);
+  assert.match(off.stderr, /did not print JSON/);
+  assert.deepEqual(switchCalls(), []);
+  assert.equal(recorded(), null);
 });

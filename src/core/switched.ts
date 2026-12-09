@@ -11,7 +11,11 @@ export const isScope = (scope: string): boolean => SCOPES.includes(scope);
 
 const switchedSchema = z.strictObject({
   version: z.literal(1),
-  plugins: z.array(z.strictObject({ id: z.string().regex(PLUGIN_ID), scope: z.string().refine(isScope) })),
+  plugins: z
+    .array(z.strictObject({ id: z.string().regex(PLUGIN_ID), scope: z.string().refine(isScope) }))
+    .refine((plugins) => new Set(plugins.map(({ id, scope }) => `${id} ${scope}`)).size === plugins.length, {
+      message: "the same plugin and scope is recorded twice",
+    }),
 });
 
 export type Switched = z.infer<typeof switchedSchema>;
