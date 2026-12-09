@@ -1,14 +1,140 @@
 # skllz
 
-Pick the skills you want from many repositories and Claude Code plugins, switch them on and off one at a time, and assemble them into one plugin of your own.
-
-> Early days: this version only prints a greeting.
+**Pick the skills you want from many repositories and Claude Code plugins, switch them on and off one at a time, keep following upstream, and assemble the result into one plugin of your own.**
 
 ```sh
-npx skllz
+npx skllz add https://github.com/receptron/centaur   # clone a source; every skill starts on
+npx skllz off centaur                                # the whole source off...
+npx skllz on centaur/ui-review centaur/issue-draft   # ...then only the two you want
+npx skllz apply                                      # write ~/.claude/skills/my-skills/
 ```
 
-Requires Node 24 or later.
+The next Claude Code session loads exactly those two skills, as the plugin `my-skills@skills-dir`. Requires Node 24 or later and git.
+
+> Status: early. The CLI below works and is tested on Linux, macOS and Windows. A full-screen tree view is next; see [Roadmap](#roadmap).
+
+## Why this exists
+
+Agent skills are folders with a `SKILL.md`. They have become easy to write and easy to share, so most people who use Claude Code now want skills from **several** places at once: a plugin from one team, a repository of skills from another, and their own. There are two ways to install them today, and each one stops short in a different place.
+
+### How Claude Code loads skills
+
+Claude Code reads skills from three places:
+
+| where | example | listed as |
+|---|---|---|
+| your own folder | `~/.claude/skills/<skill>/SKILL.md` | `<skill>` |
+| the project | `.claude/skills/<skill>/SKILL.md` | `<skill>` |
+| a plugin | installed with `/plugin install` or `claude plugin install` | `<plugin>:<skill>` |
+
+A **plugin** bundles skills with whatever they need: scripts, reference docs, hooks, agents. A skill finds those files through `${CLAUDE_PLUGIN_ROOT}`, the plugin's own folder. Claude Code copies an installed plugin into `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` and keeps it updated as a unit.
+
+That is the strength of plugins: a skill and the files it depends on travel together. It is also the problem:
+
+- **A plugin is all or nothing.** Enabling it loads every skill it ships. `claude plugin enable` and `disable` work on the whole plugin.
+- **There is no per-skill switch for plugin skills.** The `skillOverrides` setting does not reach them. A permission rule `Skill(name)` can deny calling a skill, but the skill is still listed, and its description still takes room in every session's context.
+- **Duplicates pile up.** If your own `~/.claude/skills` has a `codex-review` and a plugin ships `codex-review` too, both are loaded, under two names.
+
+This is a known gap; people keep asking for per-skill control in anthropics/claude-code (#14920, #22345, #27721, #39749, #43928, #80602, #82424, #98220, #101061).
+
+### How Vercel's `skills` CLI installs skills
+
+[`skills`](https://github.com/vercel-labs/skills) (`npx skills add <repo>`) works at the other end, and for many agents at once: Claude Code, Codex, Cursor, Gemini CLI and dozens more. It finds the skills in a repository (including the ones a Claude Code plugin manifest declares), lets you pick some with `--skill`, keeps one canonical copy of each in `.agents/skills/<name>/` and links it into each agent's folder, such as `.claude/skills/`. `skills-lock.json` records the source, commit and a content hash, so `check`, `update` (with `--discover` for skills added upstream) and `install` can follow and restore it.
+
+That solves "I only want three skills from that repository", across agents. What it leaves open for a Claude Code user:
+
+- **Skills come out of their plugin.** What gets installed is the skill's own folder. A skill that runs `${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs` or reads `${CLAUDE_PLUGIN_ROOT}/docs/guide.md` no longer has those files next to it.
+- **Everything lands in one flat namespace.** Skills from every source sit side by side with your own. When two sources publish the same name, installing the second overwrites the first; `--rename` fixes it one skill at a time, once you have noticed.
+- **Installed or not, nothing in between.** Turning a skill off means removing it and adding it back later. There is no switch for a whole source that remembers which of its skills you had chosen.
+
+### What skllz does about it
+
+skllz keeps **every source whole**, and builds **one plugin of your own** from the parts you switch on.
+
+1. **Sources are cloned whole.** `skllz add <git-url|path>` clones the repository into `~/.skllz/sources/<name>/` (a local folder is read in place). Nothing is picked apart at this stage, so a later step can still see the files a skill depends on.
+2. **One tree, two levels of switches.** `skllz list` shows every source and every skill in it. `skllz off <source>` drops a whole source but remembers your per-skill choices, so `skllz on <source>` brings them back. `skllz on <source>/<skill>` switches one skill.
+3. **Following upstream is visible.** `skllz update` runs `git pull` and reports, per source, which skills **appeared**, **disappeared** or **changed**. A skill that appears upstream starts **off**: an update never silently changes what your sessions load. (Set `"newSkills": "on"` on a source you trust to follow it fully.)
+4. **The output is an ordinary plugin.** `skllz apply` copies the skills that are on into `~/.claude/skills/<name>/` with a `.claude-plugin/plugin.json`. Claude Code loads a plugin in that folder automatically as `<name>@skills-dir`, the same mechanism as `claude plugin init`; nothing has to be installed. Your skills appear as `<name>:<skill>`, one namespace for everything you chose.
+5. **Conflicts are caught before they load.** Two skills that would end up with the same name stop `apply` and are named, until you turn one off or rename it (`"as"` in the config).
+6. **Dependencies are surfaced.** `apply` lists every `${CLAUDE_PLUGIN_ROOT}` path a copied skill refers to that is not copied with it. Resolving them, so that a skill brings its scripts and docs along, is the next step (see [Roadmap](#roadmap)).
+
+One file, `~/.skllz/config.json`, is the only state. Every command reads and writes just that file and prints `--json` on request, so the full-screen view and a future desktop app drive the very same logic as the CLI.
+
+## Commands
+
+| command | what it does |
+|---|---|
+| `skllz add <git-url\|path> [--name n] [--skills-dir d] [--ref branch]` | Add a source. Git URLs (`https://`, `git@host:`, `ssh://`, `file://`) are cloned; anything else is a local folder read in place. Every skill starts on. |
+| `skllz list` | The tree: `[x]` on, `[ ]` off, `[-]` partly on. |
+| `skllz on\|off <source>[/<skill>] ...` | Switch sources or skills. Only the configuration changes until `apply`. |
+| `skllz update [<source>]` | `git pull` each git source and report `+` appeared, `-` disappeared, `~` changed. |
+| `skllz apply [--dry-run] [--yes]` | Write the plugin. `--dry-run` shows what would be copied; `--yes` hides warnings. |
+| `skllz status` | What is on, and whether the written plugin is up to date with the configuration. |
+
+Every command accepts `--json`. Errors exit with status 1 and a message (`{"error": "..."}` with `--json`).
+
+### Where skills are found in a source
+
+skllz looks for `<name>/SKILL.md` under `skills/`, then `.claude/skills/`, then the top level; a repository that is itself one skill (`SKILL.md` at its root) works too. Pass `--skills-dir` for anything else. The layout found is stored in the configuration so later updates use the same one.
+
+## Configuration
+
+`~/.skllz/config.json` (move everything with `SKLLZ_HOME`):
+
+```json
+{
+  "version": 1,
+  "plugin": { "name": "my-skills", "outDir": "~/.claude/skills/my-skills" },
+  "sources": {
+    "centaur": {
+      "kind": "git",
+      "location": "https://github.com/receptron/centaur",
+      "skillsDir": "skills",
+      "enabled": true,
+      "newSkills": "off",
+      "skills": {
+        "ui-review": { "enabled": true },
+        "chaff": { "enabled": true, "as": "chaff-js" }
+      },
+      "lastScan": { "ui-review": "<content hash>", "chaff": "<content hash>" }
+    }
+  }
+}
+```
+
+Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and where it is written.
+
+## Safety
+
+- `apply` writes only `plugin.outDir`, and refuses to replace a folder that skllz did not create (it leaves a `.skllz-output.json` marker in its own).
+- The plugin is built in a temporary folder next to the output and swapped in at the end, so a failed `apply` leaves the previous plugin in place.
+- If the output folder resolves into a git repository (a common setup: `~/.claude/skills` symlinked into a dotfiles repository), `apply` warns that its files will show up there as untracked.
+- Git runs without a terminal prompt and with a timeout, so a private repository fails with a message instead of hanging.
+
+## Limitations
+
+- skllz builds a Claude Code plugin. If you share skills across several agents, `skills` is the better fit.
+- Files a skill reaches through `${CLAUDE_PLUGIN_ROOT}` are reported, not copied yet.
+- Symbolic links inside a source are not followed when looking for skills.
+- Plugins already installed with `claude plugin install` are not yet usable as sources; add their git repository instead, and disable the installed plugin to avoid loading its skills twice.
+- Whether Claude Code resolves `${CLAUDE_PLUGIN_ROOT}` for plugins in `~/.claude/skills/` has not been verified yet.
+
+## Roadmap
+
+1. A full-screen tree view (`skllz` with no arguments): sources and skills as a tree with checkboxes, tri-state for sources, new and duplicate skills highlighted.
+2. Dependencies: a small manifest naming the plugin files and other skills a skill needs, resolved on `apply`, so skills keep working when lifted out of their plugin.
+3. Plugins installed with `claude plugin install` as sources.
+4. Local overlays: keep your own edits to an upstream skill across updates.
+5. A desktop app on top of `--json`.
+
+## Development
+
+```sh
+yarn install
+yarn format && yarn lint && yarn build && yarn typecheck && yarn test
+```
+
+The decisions live in `src/core/` as pure functions with their own tests; `src/io/` touches the file system and git; `src/commands/` connects the two.
 
 ## License
 

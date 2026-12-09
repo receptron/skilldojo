@@ -9,7 +9,7 @@
 ~/.claude/skills/<plugin>/     # apply's output; a skills-dir plugin
   .claude-plugin/plugin.json
   skills/<skill>/...           # copied from the sources
-  .skllz-output                # marker: this folder belongs to skllz
+  .skllz-output.json           # marker: this folder belongs to skllz, and what was applied
 ```
 
 ## config.json
@@ -27,7 +27,7 @@
       "enabled": true,
       "newSkills": "off",
       "skills": { "ui-review": { "enabled": true }, "chaff": { "enabled": false, "as": "chaff2" } },
-      "lastScan": ["ui-review", "chaff", "..."]
+      "lastScan": { "ui-review": "<content hash>", "chaff": "<content hash>" }
     }
   }
 }
@@ -35,7 +35,8 @@
 
 - `kind`: `git` (cloned under `sources/`) or `path` (a local folder, read in place, never written).
 - A source's `enabled` is the switch for the whole source; a skill's own `enabled` only counts when the source is on. The tree shows a source as on, off or partial.
-- `lastScan` is what the last `update` saw, so the next one can report what appeared and disappeared.
+- `lastScan` maps each skill the last `add` / `update` saw to a content hash, so the next one can report what appeared, disappeared and changed.
+- Every `on` / `off` changes the visible state of its target only: switching one skill on in a source that is off turns the source on with every other skill off.
 - The schema is a zod schema and every type comes from `z.infer` (zod is the one runtime dependency this adds — to confirm in review).
 
 ## Modules

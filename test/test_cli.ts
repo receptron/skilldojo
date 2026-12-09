@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const run = promisify(execFile);
+const root = mkdtempSync(path.join(tmpdir(), "skllz-cli-"));
+const home = path.join(root, "home");
+const outDir = path.join(root, "out", "mine");
+const upstream = path.join(root, "upstream");
+
+const git = (...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args], {
+    cwd: upstream,
+  });
+
+const writeSkill = (dir: string, name: string, body = `# ${name}\n`) => {
+  mkdirSync(path.join(dir, "skills", name), { recursive: true });
+  writeFileSync(path.join(dir, "skills", name, "SKILL.md"), body);
+};
+
+const skllz = async (...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, SKLLZ_HOME: path.join(home, ".skllz") };
+  try {
+    const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env });
+    return { code: 0, stdout, stderr };
+  } catch (error) {
+    const failed = error instanceof Error && "stdout" in error && "stderr" in error && "code" in error ? error : null;
+    return {
+      code: Number(failed?.code ?? 1),
+      stdout: String(failed?.stdout ?? ""),
+      stderr: String(failed?.stderr ?? ""),
+    };
+  }
+};
+
+const json = async (...args: string[]): Promise<unknown> => JSON.parse((await skllz(...args, "--json")).stdout);
+
+before(() => {
+  mkdirSync(upstream, { recursive: true });
+  git("init", "--quiet");
+  writeSkill(upstream, "alpha", "Run ${CLAUDE_PLUGIN_ROOT}/scripts/x.mjs\n");
+  writeSkill(upstream, "beta");
+  git("add", "-A");
+  git("commit", "--quiet", "-m", "first");
+  mkdirSync(path.join(home, ".skllz"), { recursive: true });
+  const config = { version: 1, plugin: { name: "mine", outDir }, sources: {} };
+  writeFileSync(path.join(home, ".skllz", "config.json"), JSON.stringify(config));
+});
+
+after(() => rmSync(root, { recursive: true, force: true }));
+
+test("add clones a git source and turns every skill on", async () => {
+  const added = await skllz("add", pathToFileURL(upstream).href, "--name", "up");
+  assert.equal(added.code, 0, added.stderr);
+  assert.match(added.stdout, /added up: 2 skill\(s\), all on/);
+  assert.ok(existsSync(path.join(home, ".skllz", "sources", "up", "skills", "alpha", "SKILL.md")));
+  assert.match((await skllz("list")).stdout, /\[x\] up {2}2\/2 on/);
+});
+
+test("apply writes a plugin with only the skills that are on", async () => {
+  assert.equal((await skllz("off", "up/beta")).code, 0);
+  const applied = await skllz("apply");
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.ok(existsSync(path.join(outDir, "skills", "alpha", "SKILL.md")));
+  assert.ok(!existsSync(path.join(outDir, "skills", "beta")));
+  assert.deepEqual(JSON.parse(readFileSync(path.join(outDir, ".claude-plugin", "plugin.json"), "utf8")).name, "mine");
+  assert.match(applied.stderr, /alpha refers to plugin files that are not copied/);
+  assert.match((await skllz("status")).stdout, /up to date/);
+});
+
+test("update reports a new upstream skill, which starts off", async () => {
+  writeSkill(upstream, "gamma");
+  writeFileSync(path.join(upstream, "skills", "alpha", "SKILL.md"), "changed\n");
+  git("add", "-A");
+  git("commit", "--quiet", "-m", "second");
+  const updated = await skllz("update");
+  assert.equal(updated.code, 0, updated.stderr);
+  assert.match(updated.stdout, /\+ gamma \(off/);
+  assert.match(updated.stdout, /~ alpha/);
+  assert.match((await skllz("status")).stdout, /behind the config/);
+  assert.equal((await skllz("apply")).code, 0);
+  assert.ok(!existsSync(path.join(outDir, "skills", "gamma")));
+  assert.equal(readFileSync(path.join(outDir, "skills", "alpha", "SKILL.md"), "utf8"), "changed\n");
+});
+
+test("--json output is machine-readable", async () => {
+  const listed = await json("list");
+  assert.ok(typeof listed === "object" && listed !== null && "sources" in listed && Array.isArray(listed.sources));
+  const status = await json("status");
+  assert.ok(typeof status === "object" && status !== null && "output" in status && status.output === "current");
+});
+
+test("a second source with the same skill name is a collision until renamed", async () => {
+  const local = path.join(root, "local");
+  writeSkill(local, "alpha");
+  assert.equal((await skllz("add", local)).code, 0);
+  const refused = await skllz("apply");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /two skills would share a name: alpha \(local\/alpha, up\/alpha\)/);
+  assert.equal((await skllz("off", "local")).code, 0);
+  assert.equal((await skllz("apply")).code, 0);
+});
+
+test("apply refuses a folder skllz did not write", async () => {
+  const configFile = path.join(home, ".skllz", "config.json");
+  const config = JSON.parse(readFileSync(configFile, "utf8"));
+  const foreign = path.join(root, "foreign");
+  mkdirSync(foreign);
+  writeFileSync(configFile, JSON.stringify({ ...config, plugin: { name: "mine", outDir: foreign } }));
+  const refused = await skllz("apply");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /was not written by skllz/);
+  writeFileSync(configFile, JSON.stringify(config));
+});
+
+test("user errors exit 1 with a message, also as JSON", async () => {
+  assert.match((await skllz("on", "nope")).stderr, /no source named "nope"/);
+  assert.match((await skllz("add", path.join(root, "missing"))).stderr, /does not exist/);
+  assert.match((await skllz("frobnicate")).stderr, /unknown command/);
+  assert.deepEqual(await json("on", "nope/x"), { error: 'no source named "nope" (known: local, up)' });
+  assert.equal((await skllz("add", upstream, "--name", "../x")).code, 1);
+});

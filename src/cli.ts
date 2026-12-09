@@ -1,9 +1,96 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
-import { greeting } from "./hello.ts";
+import { parseArgs } from "node:util";
+import { add } from "./commands/add.ts";
+import { apply } from "./commands/apply.ts";
+import type { Command, CommandOutput, Options } from "./commands/context.ts";
+import { list } from "./commands/list.ts";
+import { status } from "./commands/status.ts";
+import { off, on } from "./commands/toggle.ts";
+import { update } from "./commands/update.ts";
+import { SkllzError, errorMessage } from "./errors.ts";
+import { skllzHome } from "./io/paths.ts";
+import { packageVersion } from "./version.ts";
 
-const packageJson: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-const hasVersion = (value: unknown): value is { version: string } =>
-  typeof value === "object" && value !== null && "version" in value && typeof value.version === "string";
+const COMMANDS: Record<string, Command> = { add, list, on, off, update, apply, status };
 
-console.log(greeting(hasVersion(packageJson) ? packageJson.version : "unknown"));
+const HELP = [
+  "skllz — pick skills from many repositories and plugins, and assemble them into one Claude Code plugin",
+  "",
+  "  skllz add <git-url|path> [--name n] [--skills-dir d] [--ref branch]",
+  "  skllz list                         every source and skill as a tree",
+  "  skllz on|off <source>[/<skill>]    switch a whole source or one skill",
+  "  skllz update [<source>]            git pull, then report added / removed / changed skills",
+  "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
+  "  skllz status                       what is on, and whether the plugin is up to date",
+  "",
+  "  --json  machine-readable output     SKLLZ_HOME  where config and clones live (default ~/.skllz)",
+];
+
+const parse = (argv: string[]) =>
+  parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      json: { type: "boolean", default: false },
+      yes: { type: "boolean", default: false },
+      "dry-run": { type: "boolean", default: false },
+      name: { type: "string" },
+      "skills-dir": { type: "string" },
+      ref: { type: "string" },
+      help: { type: "boolean", short: "h", default: false },
+      version: { type: "boolean", short: "v", default: false },
+    },
+  });
+
+type Parsed = ReturnType<typeof parse>;
+
+const optionsOf = ({ values }: Parsed): Options => ({
+  json: values.json,
+  yes: values.yes,
+  dryRun: values["dry-run"],
+  ...(values.name === undefined ? {} : { name: values.name }),
+  ...(values["skills-dir"] === undefined ? {} : { skillsDir: values["skills-dir"] }),
+  ...(values.ref === undefined ? {} : { ref: values.ref }),
+});
+
+const print = (result: CommandOutput, json: boolean): void => {
+  if (json) {
+    console.log(
+      JSON.stringify(
+        { ...((typeof result.data === "object" && result.data) || {}), warnings: result.warnings },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  result.lines.forEach((line) => console.log(line));
+  result.warnings.forEach((warning) => console.error(`warning: ${warning}`));
+};
+
+const run = async (parsed: Parsed): Promise<void> => {
+  const [name, ...args] = parsed.positionals;
+  if (parsed.values.version) return console.log(packageVersion());
+  if (parsed.values.help || name === undefined) return HELP.forEach((line) => console.log(line));
+  const command = COMMANDS[name];
+  if (command === undefined) throw new SkllzError(`unknown command "${name}"; run "skllz --help"`);
+  print(await command({ home: skllzHome(), options: optionsOf(parsed) }, args), parsed.values.json);
+};
+
+const report = (error: unknown, json: boolean): void => {
+  const message = error instanceof SkllzError ? error.message : `unexpected error: ${errorMessage(error)}`;
+  if (json) console.log(JSON.stringify({ error: message }, null, 2));
+  else console.error(`skllz: ${message}`);
+  process.exitCode = 1;
+};
+
+const main = async (argv: string[]): Promise<void> => {
+  const json = argv.includes("--json");
+  try {
+    await run(parse(argv));
+  } catch (error) {
+    report(error, json);
+  }
+};
+
+await main(process.argv.slice(2));
