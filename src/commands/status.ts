@@ -2,7 +2,7 @@ import { outputState } from "../core/output.ts";
 import { buildTree } from "../core/tree.ts";
 import { loadConfig } from "../io/config-store.ts";
 import { withLock } from "../io/lock.ts";
-import { readOutputOwner } from "../io/output.ts";
+import { readOwner } from "../io/owned.ts";
 import { configPath, outputDir } from "../io/paths.ts";
 import { output, type Command } from "./context.ts";
 import { currentPlan, planWarnings } from "./plan.ts";
@@ -17,7 +17,7 @@ const statusLocked: Command = async (context) => {
   const config = await loadConfig(context.home);
   const plan = await currentPlan(context.home, config);
   const outDir = outputDir(config.plugin.outDir);
-  const owner = await readOutputOwner(outDir);
+  const owner = await readOwner(outDir);
   const state =
     owner.kind === "foreign"
       ? "foreign"

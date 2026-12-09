@@ -106,7 +106,7 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 
 ## Safety
 
-- `apply` writes only `plugin.outDir` and two hidden working folders next to it (`.<name>.skllz-staging`, `.<name>.skllz-previous`). It refuses to replace or delete any of these unless it carries the `.skllz-output.json` marker skllz writes into its own folders. A symbolic link at any of these paths, even one pointing at a skllz folder, is left alone and stops `apply`.
+- `apply` writes only `plugin.outDir` and two hidden working folders next to it (`.<name>.skllz-staging`, `.<name>.skllz-previous`). It refuses to replace or delete any of these unless it carries the `.skllz-output.json` marker skllz writes into its own folders. A symbolic link at any of these paths, even one pointing at a skllz folder, is left alone and stops `apply`. Every removal and move goes through one check made immediately before it; skllz assumes no other program changes these folders while `apply` runs.
 - The plugin is built in the staging folder and swapped in at the end, so a failed `apply` leaves the previous plugin in place; an `apply` killed half-way is repaired by the next one. `--dry-run` changes nothing, and only reports such leftovers.
 - Commands that write take a lock in `~/.skllz/`, so two runs at once cannot overwrite each other's changes.
 - If the output folder resolves into a git repository (a common setup: `~/.claude/skills` symlinked into a dotfiles repository), `apply` warns that its files will show up there as untracked.

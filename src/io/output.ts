@@ -1,22 +1,11 @@
-import { cp, mkdir, realpath, rename, rm } from "node:fs/promises";
+import { cp, mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
-import { MARKER_FILE, appliedRecord, appliedSchema, pluginManifest, type Applied } from "../core/output.ts";
+import { MARKER_FILE, appliedRecord, pluginManifest } from "../core/output.ts";
 import type { Copy } from "../core/plan.ts";
 import { SkllzError, errorMessage } from "../errors.ts";
-import { entryKind, parseJsonText, pathExists, readTextIfExists, writeJsonAtomic } from "./files.ts";
+import { pathExists, writeJsonAtomic } from "./files.ts";
+import { moveOwned, readOwner, removeOwned } from "./owned.ts";
 import { gitWorkTree } from "./git.ts";
-
-export type OutputOwner = { kind: "absent" } | { kind: "ours"; applied: Applied } | { kind: "foreign" };
-
-export const readOutputOwner = async (outDir: string): Promise<OutputOwner> => {
-  const kind = await entryKind(outDir);
-  if (kind !== "other") return { kind: kind === "absent" ? "absent" : "foreign" };
-  const markerFile = path.join(outDir, MARKER_FILE);
-  const text = await readTextIfExists(markerFile);
-  if (text === null) return { kind: "foreign" };
-  const parsed = appliedSchema.safeParse(parseJsonText(text, markerFile));
-  return parsed.success ? { kind: "ours", applied: parsed.data } : { kind: "foreign" };
-};
 
 const nearestExisting = async (target: string): Promise<string> => {
   const parent = path.dirname(target);
@@ -41,36 +30,26 @@ const SIBLING_ROLES: readonly SiblingRole[] = ["staging", "previous"];
 const sibling = (outDir: string, role: SiblingRole): string =>
   path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-${role}`);
 
-const removeIfOurs = async (dir: string): Promise<void> => {
-  const owner = await readOutputOwner(dir);
-  if (owner.kind === "foreign")
-    throw new SkllzError(`${dir} exists and was not written by skllz; move it away and run again`);
-  if (owner.kind === "ours") await rm(dir, { recursive: true, force: true });
-};
-
 export const pendingRecovery = async (outDir: string): Promise<string[]> => {
   const dirs = SIBLING_ROLES.map((role) => sibling(outDir, role));
-  const present = await Promise.all(dirs.map(async (dir) => (await entryKind(dir)) !== "absent"));
+  const present = await Promise.all(dirs.map(async (dir) => (await readOwner(dir)).kind !== "absent"));
   return dirs
     .filter((__dir, index) => present[index])
     .map((dir) => `${dir} is left from an interrupted apply; "skllz apply" will clean it up`);
 };
 
 export const recoverOutput = async (outDir: string): Promise<string[]> => {
-  await removeIfOurs(sibling(outDir, "staging"));
+  await removeOwned(sibling(outDir, "staging"));
   const previous = sibling(outDir, "previous");
-  const owner = await readOutputOwner(previous);
-  if (owner.kind === "absent") return [];
-  if (owner.kind === "foreign")
-    throw new SkllzError(`${previous} exists and was not written by skllz; move it away and run again`);
-  const current = await readOutputOwner(outDir);
+  if ((await readOwner(previous)).kind === "absent") return [];
+  const current = await readOwner(outDir);
   if (current.kind === "foreign")
     throw new SkllzError(`${outDir} exists and was not written by skllz; refusing to replace it`);
   if (current.kind === "ours") {
-    await removeIfOurs(previous);
+    await removeOwned(previous);
     return [];
   }
-  await rename(previous, outDir);
+  await moveOwned(previous, outDir);
   return [`restored ${outDir} from an apply that was interrupted`];
 };
 
@@ -84,18 +63,18 @@ const build = async (staging: string, plugin: string, copies: readonly Copy[], r
 
 const swapInto = async (staging: string, outDir: string): Promise<void> => {
   const previous = sibling(outDir, "previous");
-  const existed = (await entryKind(outDir)) !== "absent";
-  if (existed) await rename(outDir, previous);
+  const existed = (await readOwner(outDir)).kind !== "absent";
+  if (existed) await moveOwned(outDir, previous);
   try {
-    await rename(staging, outDir);
+    await moveOwned(staging, outDir);
   } catch (error) {
-    if (existed) await rename(previous, outDir);
+    if (existed) await moveOwned(previous, outDir);
     throw error;
   }
-  if (existed) await removeIfOurs(previous);
+  if (existed) await removeOwned(previous);
 };
 
-const discardStaging = (staging: string): Promise<void> => removeIfOurs(staging).catch(() => undefined);
+const discardStaging = (staging: string): Promise<void> => removeOwned(staging).catch(() => undefined);
 
 export const writeOutput = async (
   outDir: string,
