@@ -1,4 +1,4 @@
-import { cp, realpath, rename, rm } from "node:fs/promises";
+import { cp, mkdir, realpath, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { MARKER_FILE, appliedRecord, appliedSchema, pluginManifest, type Applied } from "../core/output.ts";
 import type { Copy } from "../core/plan.ts";
@@ -34,27 +34,48 @@ const copySkill = (root: string, copy: Copy, staging: string): Promise<void> =>
     filter: (source) => path.basename(source) !== ".git",
   });
 
-const build = async (staging: string, plugin: string, copies: readonly Copy[], rootOf: (source: string) => string) => {
-  await Promise.all(copies.map((copy) => copySkill(rootOf(copy.source), copy, staging)));
-  await writeJsonAtomic(path.join(staging, ".claude-plugin", "plugin.json"), pluginManifest(plugin));
-  await writeJsonAtomic(path.join(staging, MARKER_FILE), appliedRecord(plugin, copies));
-};
+type SiblingRole = "staging" | "previous";
+const SIBLING_ROLES: readonly SiblingRole[] = ["staging", "previous"];
 
-const sibling = (outDir: string, role: "staging" | "previous"): string =>
+const sibling = (outDir: string, role: SiblingRole): string =>
   path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-${role}`);
 
-const isOurs = async (dir: string): Promise<boolean> => (await readOutputOwner(dir)).kind === "ours";
+const removeIfOurs = async (dir: string): Promise<void> => {
+  const owner = await readOutputOwner(dir);
+  if (owner.kind === "foreign")
+    throw new SkllzError(`${dir} exists and was not written by skllz; move it away and run again`);
+  if (owner.kind === "ours") await rm(dir, { recursive: true, force: true });
+};
+
+export const pendingRecovery = async (outDir: string): Promise<string[]> => {
+  const dirs = SIBLING_ROLES.map((role) => sibling(outDir, role));
+  const present = await Promise.all(dirs.map(pathExists));
+  return dirs
+    .filter((__dir, index) => present[index])
+    .map((dir) => `${dir} is left from an interrupted apply; "skllz apply" will clean it up`);
+};
 
 export const recoverOutput = async (outDir: string): Promise<string[]> => {
+  await removeIfOurs(sibling(outDir, "staging"));
   const previous = sibling(outDir, "previous");
-  await rm(sibling(outDir, "staging"), { recursive: true, force: true });
-  if (!(await isOurs(previous))) return [];
+  const owner = await readOutputOwner(previous);
+  if (owner.kind === "absent") return [];
+  if (owner.kind === "foreign")
+    throw new SkllzError(`${previous} exists and was not written by skllz; move it away and run again`);
   if (await pathExists(outDir)) {
-    await rm(previous, { recursive: true, force: true });
+    await removeIfOurs(previous);
     return [];
   }
   await rename(previous, outDir);
   return [`restored ${outDir} from an apply that was interrupted`];
+};
+
+const build = async (staging: string, plugin: string, copies: readonly Copy[], rootOf: (source: string) => string) => {
+  await mkdir(path.dirname(staging), { recursive: true });
+  await mkdir(staging);
+  await writeJsonAtomic(path.join(staging, MARKER_FILE), appliedRecord(plugin, copies));
+  await Promise.all(copies.map((copy) => copySkill(rootOf(copy.source), copy, staging)));
+  await writeJsonAtomic(path.join(staging, ".claude-plugin", "plugin.json"), pluginManifest(plugin));
 };
 
 const swapInto = async (staging: string, outDir: string): Promise<void> => {
@@ -67,8 +88,10 @@ const swapInto = async (staging: string, outDir: string): Promise<void> => {
     if (existed) await rename(previous, outDir);
     throw error;
   }
-  if (existed) await rm(previous, { recursive: true, force: true });
+  if (existed) await removeIfOurs(previous);
 };
+
+const discardStaging = (staging: string): Promise<void> => removeIfOurs(staging).catch(() => undefined);
 
 export const writeOutput = async (
   outDir: string,
@@ -78,11 +101,10 @@ export const writeOutput = async (
 ): Promise<void> => {
   const staging = sibling(outDir, "staging");
   try {
-    await rm(staging, { recursive: true, force: true });
     await build(staging, plugin, copies, rootOf);
     await swapInto(staging, outDir);
   } catch (error) {
-    await rm(staging, { recursive: true, force: true });
+    await discardStaging(staging);
     throw new SkllzError(`cannot write the plugin to ${outDir}: ${errorMessage(error)}`);
   }
 };

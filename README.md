@@ -58,7 +58,7 @@ skllz keeps **every source whole**, and builds **one plugin of your own** from t
 5. **Conflicts are caught before they load.** Two skills that would end up with the same name stop `apply` and are named, until you turn one off or rename it (`"as"` in the config).
 6. **Dependencies are surfaced.** `apply` lists every `${CLAUDE_PLUGIN_ROOT}` path a copied skill refers to that is not copied with it. Resolving them, so that a skill brings its scripts and docs along, is the next step (see [Roadmap](#roadmap)).
 
-One file, `~/.skllz/config.json`, is the only state. Every command reads and writes just that file and prints `--json` on request, so the full-screen view and a future desktop app drive the very same logic as the CLI.
+One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz keeps the clones in `~/.skllz/sources/` and writes the plugin folder. Every command prints `--json` on request, so the full-screen view and a future desktop app drive the very same logic as the CLI.
 
 ## Commands
 
@@ -106,8 +106,9 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 
 ## Safety
 
-- `apply` writes only `plugin.outDir`, and refuses to replace a folder that skllz did not create (it leaves a `.skllz-output.json` marker in its own).
-- The plugin is built in a temporary folder next to the output and swapped in at the end, so a failed `apply` leaves the previous plugin in place.
+- `apply` writes only `plugin.outDir` and two hidden working folders next to it (`.<name>.skllz-staging`, `.<name>.skllz-previous`). It refuses to replace or delete any of these unless it carries the `.skllz-output.json` marker skllz writes into its own folders.
+- The plugin is built in the staging folder and swapped in at the end, so a failed `apply` leaves the previous plugin in place; an `apply` killed half-way is repaired by the next one. `--dry-run` changes nothing, and only reports such leftovers.
+- Commands that write take a lock in `~/.skllz/`, so two runs at once cannot overwrite each other's changes.
 - If the output folder resolves into a git repository (a common setup: `~/.claude/skills` symlinked into a dotfiles repository), `apply` warns that its files will show up there as untracked.
 - Git runs without a terminal prompt and with a timeout, so a private repository fails with a message instead of hanging.
 

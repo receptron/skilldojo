@@ -122,15 +122,34 @@ test("apply refuses a folder skllz did not write", async () => {
   writeFileSync(configFile, JSON.stringify(config));
 });
 
-test("an apply killed between its two renames is recovered by the next one", async () => {
-  const previous = path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-previous`);
-  renameSync(outDir, previous);
-  mkdirSync(path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-staging`));
+const siblingOf = (role: string) => path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-${role}`);
+
+test("an apply killed between its two renames is reported by a dry run and recovered by the next apply", async () => {
+  renameSync(outDir, siblingOf("previous"));
+  mkdirSync(siblingOf("staging"));
+  writeFileSync(
+    path.join(siblingOf("staging"), ".skllz-output.json"),
+    JSON.stringify({ version: 1, plugin: "mine", copies: [] }),
+  );
+  const dry = await skllz("apply", "--dry-run");
+  assert.equal(dry.code, 0, dry.stderr);
+  assert.match(dry.stderr, /left from an interrupted apply/);
+  assert.ok(existsSync(siblingOf("previous")) && !existsSync(outDir));
   const applied = await skllz("apply");
   assert.equal(applied.code, 0, applied.stderr);
   assert.match(applied.stderr, /restored .* from an apply that was interrupted/);
   assert.ok(existsSync(path.join(outDir, "skills", "alpha", "SKILL.md")));
-  assert.ok(!existsSync(previous));
+  assert.ok(!existsSync(siblingOf("previous")) && !existsSync(siblingOf("staging")));
+});
+
+test("a folder of the user's at a working folder's name is never deleted", async () => {
+  mkdirSync(siblingOf("staging"));
+  writeFileSync(path.join(siblingOf("staging"), "mine.txt"), "keep");
+  const refused = await skllz("apply");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /was not written by skllz/);
+  assert.equal(readFileSync(path.join(siblingOf("staging"), "mine.txt"), "utf8"), "keep");
+  rmSync(siblingOf("staging"), { recursive: true });
 });
 
 test("a live lock stops a second command; a stale one is taken over", async () => {

@@ -1,6 +1,7 @@
 import { outputState } from "../core/output.ts";
 import { buildTree } from "../core/tree.ts";
 import { loadConfig } from "../io/config-store.ts";
+import { withLock } from "../io/lock.ts";
 import { readOutputOwner } from "../io/output.ts";
 import { configPath, outputDir } from "../io/paths.ts";
 import { output, type Command } from "./context.ts";
@@ -12,7 +13,7 @@ const STATE_TEXT = {
   stale: 'behind the config: run "skllz apply"',
 };
 
-export const status: Command = async (context) => {
+const statusLocked: Command = async (context) => {
   const config = await loadConfig(context.home);
   const plan = await currentPlan(context.home, config);
   const outDir = outputDir(config.plugin.outDir);
@@ -49,3 +50,5 @@ export const status: Command = async (context) => {
     await planWarnings(config, plan, false),
   );
 };
+
+export const status: Command = (context, args) => withLock(context.home, () => statusLocked(context, args));

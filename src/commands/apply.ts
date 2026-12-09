@@ -1,6 +1,6 @@
 import { loadConfig } from "../io/config-store.ts";
 import { withLock } from "../io/lock.ts";
-import { readOutputOwner, recoverOutput, writeOutput } from "../io/output.ts";
+import { pendingRecovery, readOutputOwner, recoverOutput, writeOutput } from "../io/output.ts";
 import { outputDir } from "../io/paths.ts";
 import { SkllzError } from "../errors.ts";
 import { output, type Command } from "./context.ts";
@@ -16,7 +16,7 @@ const applyLocked: Command = async (context) => {
     );
   }
   const outDir = outputDir(config.plugin.outDir);
-  const recovered = await recoverOutput(outDir);
+  const recovered = context.options.dryRun ? await pendingRecovery(outDir) : await recoverOutput(outDir);
   const owner = await readOutputOwner(outDir);
   if (owner.kind === "foreign")
     throw new SkllzError(`${outDir} exists and was not written by skllz; refusing to replace it`);
