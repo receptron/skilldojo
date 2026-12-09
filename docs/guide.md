@@ -15,7 +15,7 @@ This guide builds one plugin out of four real sources, shows every command's act
 
 skllz is worth it when at least one of these is true:
 
-1. **You want a few skills out of a big collection.** [receptron/centaur](https://github.com/receptron/centaur) ships 28 skills; [anthropics/skills](https://github.com/anthropics/skills) ships 19. Installing either as a plugin loads all of them, and each skill's description takes room in every session's context whether you use it or not.
+1. **You want a few skills out of a big collection.** [receptron/centaur](https://github.com/receptron/centaur) and [anthropics/skills](https://github.com/anthropics/skills) each ship a couple of dozen skills. Installing either as a plugin loads all of them, and each skill's description takes room in every session's context whether you use it or not.
 2. **Your skills come from several publishers.** Anthropic's document skills, Vercel's React guidance, your team's review workflow: three sources, three update schedules, one session.
 3. **You want upstream changes, but not surprises.** A new skill appearing in a repository you follow should be something you decide to load, not something that happens to you on the next update.
 4. **Two sources use the same name.** It happens with real repositories (see [below](#two-skills-with-one-name)); you want to hear about it before the session loads both.
@@ -38,9 +38,11 @@ run "skllz apply" to write the plugin
 
 $ npx skllz add https://github.com/vercel-labs/agent-skills --name vercel
 added vercel: 9 skill(s), all on (git https://github.com/vercel-labs/agent-skills)
+run "skllz apply" to write the plugin
 
 $ npx skllz add https://github.com/receptron/centaur
-added centaur: 28 skill(s), all on (git https://github.com/receptron/centaur)
+added centaur: 29 skill(s), all on (git https://github.com/receptron/centaur)
+run "skllz apply" to write the plugin
 ```
 
 Each repository is cloned whole into `~/.skllz/sources/<name>/`. skllz found the skills itself: all three keep them under `skills/<name>/SKILL.md`. (anthropics/skills also has `template/SKILL.md`; it is outside `skills/`, so it is not offered as a skill.)
@@ -51,6 +53,7 @@ A marketplace repository holds many plugins, each with its own `skills/` folder.
 $ npx skllz add https://github.com/anthropics/claude-plugins-official \
     --name frontend-design --skills-dir plugins/frontend-design/skills
 added frontend-design: 1 skill(s), all on (git https://github.com/anthropics/claude-plugins-official)
+run "skllz apply" to write the plugin
 ```
 
 (This clones the whole marketplace for one plugin. Sharing one clone between several sources is on the list.)
@@ -62,10 +65,12 @@ Every skill starts on. The fastest way to a small selection is to switch whole s
 ```console
 $ npx skllz off anthropic vercel centaur
 off: anthropic, vercel, centaur
+run "skllz apply" to write the plugin
 
 $ npx skllz on anthropic/pdf anthropic/docx anthropic/xlsx \
     vercel/react-best-practices centaur/ui-review centaur/issue-draft
 on: anthropic/pdf, anthropic/docx, anthropic/xlsx, vercel/react-best-practices, centaur/ui-review, centaur/issue-draft
+run "skllz apply" to write the plugin
 ```
 
 Switching one skill on in a source that is off turns the source back on **with only that skill**; the rest stay off. `list` shows the result (skills that are off are left out here for space):
@@ -76,7 +81,7 @@ $ npx skllz list
   [x] docx
   [x] pdf
   [x] xlsx
-[-] centaur  2/28 on  (git https://github.com/receptron/centaur)
+[-] centaur  2/29 on  (git https://github.com/receptron/centaur)
   [x] issue-draft
   [x] ui-review
 [x] frontend-design  1/1 on  (git https://github.com/anthropics/claude-plugins-official)
@@ -110,6 +115,7 @@ The warning is explained in [Skills that need files from their plugin](#skills-t
 $ npx skllz apply
 wrote 7 skill(s) to ~/.claude/skills/my-skills
 Claude Code loads it in the next session as my-skills@skills-dir
+warning: ui-review refers to plugin files that are not copied: ${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md
 ```
 
 The result is an ordinary plugin folder:
@@ -132,7 +138,7 @@ config: ~/.skllz/config.json
 plugin: my-skills -> ~/.claude/skills/my-skills (up to date)
 skills on: 7
   anthropic: 3/19 on
-  centaur: 2/28 on
+  centaur: 2/29 on
   frontend-design: 1/1 on
   vercel: 1/9 on
 warning: 1 skill(s) refer to plugin files that are not copied; "skllz apply --dry-run" lists them
