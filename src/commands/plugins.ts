@@ -10,7 +10,7 @@ import {
   type Steps,
   type Switched,
 } from "../core/switched.ts";
-import { SkllzError } from "../errors.ts";
+import { SkllzError, errorMessage } from "../errors.ts";
 import { listInstalledPlugins, switchArgs, switchPlugin } from "../io/claude.ts";
 import { loadConfig } from "../io/config-store.ts";
 import { gatherElsewhere } from "../io/loaded.ts";
@@ -49,12 +49,28 @@ const runSwitch = async (step: Step, dryRun: boolean): Promise<Result<boolean>> 
   return switched.ok ? ok(true) : fail(switched.error);
 };
 
+const undoOf = (step: Step): string => {
+  if (!isSwitch(step)) return "";
+  const undo = switchArgs({ ...step, kind: step.kind === "disable" ? "enable" : "disable" });
+  return `; to undo it: claude ${undo.join(" ")}`;
+};
+
+const saveAfter = async (context: Context, step: Step, record: Switched): Promise<void> => {
+  try {
+    await saveSwitched(context.home, record);
+  } catch (error) {
+    throw new SkllzError(
+      `${describe(step, false)}, but the record could not be saved (${errorMessage(error)})${undoOf(step)}`,
+    );
+  }
+};
+
 const runStep = async (context: Context, step: Step, ran: Ran): Promise<Ran> => {
   const switched = await runSwitch(step, context.options.dryRun);
   if (!switched.ok) return { ...ran, failures: [...ran.failures, switched.error] };
   const record = recordAfter(ran.record, step);
   if (!context.options.dryRun && JSON.stringify(record) !== JSON.stringify(ran.record))
-    await saveSwitched(context.home, record);
+    await saveAfter(context, step, record);
   const lines = [...ran.lines, describe(step, context.options.dryRun)];
   return { record, lines, failures: ran.failures, switched: ran.switched || switched.value };
 };
@@ -95,6 +111,7 @@ const switchCommand = async (context: Context, sub: string, ids: readonly string
   if (!planned.ok) throw new SkllzError(planned.error);
   const { steps, errors } = planned.value;
   if (errors.length > 0) return { ...output({ steps: [], recorded: record.plugins }, [], errors), failed: true };
+  if (!context.options.dryRun && steps.length > 0) await saveSwitched(context.home, record);
   return ranOutput(steps, await runSteps(context, steps, record));
 };
 

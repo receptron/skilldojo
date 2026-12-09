@@ -18,12 +18,15 @@ const [state, calls] = [process.env.FAKE_STATE, process.env.FAKE_CALLS];
 const args = process.argv.slice(2);
 fs.appendFileSync(calls, JSON.stringify(args) + "\\n");
 const plugins = JSON.parse(fs.readFileSync(state, "utf8"));
+const breakRecord = () => { fs.rmSync(process.env.FAKE_RECORD); fs.mkdirSync(process.env.FAKE_RECORD); fs.writeFileSync(process.env.FAKE_RECORD + "/x", ""); };
+if (args.join(" ") === "plugin list --json" && process.env.FAKE_BREAK_ON_LIST) breakRecord();
 if (args.join(" ") === "plugin list --json" && process.env.FAKE_GARBAGE) { process.stdout.write("Loading…"); process.exit(0); }
 if (args.join(" ") === "plugin list --json") { process.stdout.write(JSON.stringify(plugins)); process.exit(0); }
 const [, kind, flag, scope, id] = args;
 const recordFile = process.env.FAKE_RECORD;
 const seen = recordFile && fs.existsSync(recordFile) ? JSON.parse(fs.readFileSync(recordFile, "utf8")).plugins : [];
 fs.appendFileSync(calls + ".record", JSON.stringify(seen) + "\\n");
+if (process.env.FAKE_BREAK_RECORD) breakRecord();
 const found = plugins.find((p) => p.id === id && p.scope === scope);
 if (!["disable", "enable"].includes(kind) || flag !== "--scope" || !found) process.exit(9);
 if (id === process.env.FAKE_FAIL) { process.stderr.write("simulated failure"); process.exit(1); }
@@ -205,4 +208,21 @@ test("output from claude that is not the list stops the command; nothing switche
   assert.match(off.stderr, /did not print JSON/);
   assert.deepEqual(switchCalls(), []);
   assert.equal(recorded(), null);
+});
+
+test("a record that cannot be written stops the command before anything is switched", async () => {
+  mkdirSync(path.dirname(record), { recursive: true });
+  writeFileSync(record, JSON.stringify({ version: 1, plugins: [] }));
+  const off = await skllzWith({ FAKE_BREAK_ON_LIST: "1" })("plugins", "off", "centaur@m");
+  assert.equal(off.code, 1);
+  assert.deepEqual(switchCalls(), []);
+  assert.equal(enabledOf()["centaur@m"], true);
+});
+
+test("if the record cannot be saved after a switch, the message names it and how to undo it", async () => {
+  const off = await skllzWith({ FAKE_BREAK_RECORD: "1" })("plugins", "off", "centaur@m", "helper@m");
+  assert.equal(off.code, 1);
+  assert.match(off.stderr, /switched off: centaur@m \(user\), but the record could not be saved/);
+  assert.match(off.stderr, /to undo it: claude plugin enable --scope user centaur@m/);
+  assert.deepEqual(switchCalls(), ["plugin disable --scope user centaur@m"]);
 });
