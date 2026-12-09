@@ -69,16 +69,16 @@ Files and folders **of the same plugin** (the same source repository) the skill 
 | `path` | string | — | Relative to the plugin root, the folder `${CLAUDE_PLUGIN_ROOT}` points at. A path ending in `/` is a folder, taken whole. |
 | `required` | boolean | `true` | Whether the skill fails without it. See [Required](#required-what-it-changes). |
 
-The **plugin root** is the folder `${CLAUDE_PLUGIN_ROOT}` pointed at while the skill lived in its plugin: the nearest folder at or above the skill's folder, inside the source, that holds `.claude-plugin/plugin.json`; if there is none, the root of the source. For a marketplace (`--skills-dir plugins/frontend-design/skills`) that is `plugins/frontend-design`, not the repository root. `files` and `mentions` paths are relative to it, and are copied to the same path relative to the output plugin.
+The **plugin root** is the folder `${CLAUDE_PLUGIN_ROOT}` pointed at while the skill lived in its plugin: the nearest folder at or above the skill's folder, inside the source, that holds `.claude-plugin/plugin.json`; if there is none, the root of the source. For a marketplace (`--skills-dir plugins/frontend-design/skills`) that is `plugins/frontend-design`, not the repository root. `files` and `mentions` paths are relative to it; `files` are copied to the same path relative to the output plugin, `mentions` never are.
 
 Path rules, checked before anything is read:
 
 - one or more non-empty segments joined by `/` (also on Windows), optionally followed by a single `/` that marks a folder; no `.` or `..` segment, no leading `/`, no drive letter, no `~`, no `\`;
-- not a **reserved path** of the output plugin: `.claude-plugin`, `.skllz-output.json`, `skills`, or anything under them, compared as [output paths](#conflicts) are (so `Skills/x` and `.CLAUDE-PLUGIN/plugin.json` are reserved too). A skill's own folder is copied by the skill, never by a `files` entry;
-- **no symbolic links**: neither the path itself, nor any folder on the way to it, nor (for a folder entry) anything inside it. Only regular files and folders are copied;
-- must exist in the source.
+- not a **reserved path** of the output plugin: `.claude-plugin`, `.skllz-output.json`, `skills`, or anything under them, compared as [output paths](#conflicts) are (so `Skills/x` and `.CLAUDE-PLUGIN/plugin.json` are reserved too). A skill's own folder is copied by the skill, never by a `files` entry.
 
-A path that breaks a rule is a malformed manifest. A path that is missing or contains a symbolic link follows [Required](#required-what-it-changes).
+A path that breaks one of these rules is a **malformed manifest**, whatever is in the source.
+
+What the source holds is checked separately. A path that does not exist, or where a **symbolic link** is the path itself, a folder on the way to it, or (for a folder entry) anything inside it, counts as **missing**, and follows [Required](#required-what-it-changes). Only regular files and folders are ever copied.
 
 ### `skills`
 
@@ -152,7 +152,7 @@ The plan is computed from the configuration and the sources every time; dependen
   Any other two nodes that share a normalised path are a conflict: two different files, or a file and a folder (`docs` as a file next to `docs/guide.md`, or next to an empty folder entry `docs/`). A conflict stops `apply`, naming both, like a skill name collision, and is decided on the plan, before anything is copied. The rule lists what is allowed rather than what is forbidden on purpose: a shape nobody thought of is a conflict, not a silent overwrite. Version 1 has no renaming for files; turn one of the skills off.
 - **A file path that equals a skill folder** cannot happen: `skills/` is reserved.
 - **A pulled-in skill whose name collides** is a normal skill name collision.
-- A skill renamed with `as` keeps its files; but references to it written as `/old-name` or `skills/old-name/` in other skills are not rewritten. `apply` warns when a renamed skill is named in another copied skill's `skills` list.
+- A skill renamed with `as` keeps its files, but nothing that points at it by its old name is rewritten. `apply` warns, naming both skills, for every copied skill that names a renamed skill in its `skills` list or reads `${CLAUDE_PLUGIN_ROOT}/skills/<old-name>/...`. `deps check` does not know about `as` (it is a skllz setting, not part of the source), so it does not report this.
 
 ### Recognising a reference
 
