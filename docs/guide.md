@@ -1,0 +1,241 @@
+# Using skllz: a walkthrough with real plugins
+
+This guide builds one plugin out of four real sources, shows every command's actual output, and then compares skllz with installing plugins through Claude Code and with Vercel's `skills` CLI, so you can tell which one fits your case. For the reference (every command, the configuration, safety), see the [README](../README.md).
+
+- [When skllz helps, and when it does not](#when-skllz-helps-and-when-it-does-not)
+- [Walkthrough](#walkthrough)
+- [Two skills with one name](#two-skills-with-one-name)
+- [Following upstream](#following-upstream)
+- [Skills that need files from their plugin](#skills-that-need-files-from-their-plugin)
+- [Living next to installed plugins](#living-next-to-installed-plugins)
+- [Comparison](#comparison)
+- [Undoing everything](#undoing-everything)
+
+## When skllz helps, and when it does not
+
+skllz is worth it when at least one of these is true:
+
+1. **You want a few skills out of a big collection.** [receptron/centaur](https://github.com/receptron/centaur) ships 28 skills; [anthropics/skills](https://github.com/anthropics/skills) ships 19. Installing either as a plugin loads all of them, and each skill's description takes room in every session's context whether you use it or not.
+2. **Your skills come from several publishers.** Anthropic's document skills, Vercel's React guidance, your team's review workflow: three sources, three update schedules, one session.
+3. **You want upstream changes, but not surprises.** A new skill appearing in a repository you follow should be something you decide to load, not something that happens to you on the next update.
+4. **Two sources use the same name.** It happens with real repositories (see [below](#two-skills-with-one-name)); you want to hear about it before the session loads both.
+5. **You try selections.** Switch a whole source off for a day and back on, and get exactly your earlier picks back.
+
+Use something else when:
+
+- **You need a plugin's hooks, agents, MCP servers or commands.** skllz assembles skills only. Install that plugin through Claude Code.
+- **You share skills across several agents** (Codex, Cursor, Gemini CLI...). Vercel's `skills` installs one copy for all of them; skllz writes a Claude Code plugin.
+- **The selection should live in a project repository for your team.** Commit the skills into `.claude/skills/` (by hand or with `skills`); skllz manages your personal setup under your home folder.
+
+## Walkthrough
+
+### 1. Add the sources
+
+```console
+$ npx skllz add https://github.com/anthropics/skills --name anthropic
+added anthropic: 19 skill(s), all on (git https://github.com/anthropics/skills)
+run "skllz apply" to write the plugin
+
+$ npx skllz add https://github.com/vercel-labs/agent-skills --name vercel
+added vercel: 9 skill(s), all on (git https://github.com/vercel-labs/agent-skills)
+
+$ npx skllz add https://github.com/receptron/centaur
+added centaur: 28 skill(s), all on (git https://github.com/receptron/centaur)
+```
+
+Each repository is cloned whole into `~/.skllz/sources/<name>/`. skllz found the skills itself: all three keep them under `skills/<name>/SKILL.md`. (anthropics/skills also has `template/SKILL.md`; it is outside `skills/`, so it is not offered as a skill.)
+
+A marketplace repository holds many plugins, each with its own `skills/` folder. Point `--skills-dir` at the one you want. Here, only the `frontend-design` plugin out of [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official):
+
+```console
+$ npx skllz add https://github.com/anthropics/claude-plugins-official \
+    --name frontend-design --skills-dir plugins/frontend-design/skills
+added frontend-design: 1 skill(s), all on (git https://github.com/anthropics/claude-plugins-official)
+```
+
+(This clones the whole marketplace for one plugin. Sharing one clone between several sources is on the list.)
+
+### 2. Pick
+
+Every skill starts on. The fastest way to a small selection is to switch whole sources off and then the skills you want on:
+
+```console
+$ npx skllz off anthropic vercel centaur
+off: anthropic, vercel, centaur
+
+$ npx skllz on anthropic/pdf anthropic/docx anthropic/xlsx \
+    vercel/react-best-practices centaur/ui-review centaur/issue-draft
+on: anthropic/pdf, anthropic/docx, anthropic/xlsx, vercel/react-best-practices, centaur/ui-review, centaur/issue-draft
+```
+
+Switching one skill on in a source that is off turns the source back on **with only that skill**; the rest stay off. `list` shows the result (skills that are off are left out here for space):
+
+```console
+$ npx skllz list
+[-] anthropic  3/19 on  (git https://github.com/anthropics/skills)
+  [x] docx
+  [x] pdf
+  [x] xlsx
+[-] centaur  2/28 on  (git https://github.com/receptron/centaur)
+  [x] issue-draft
+  [x] ui-review
+[x] frontend-design  1/1 on  (git https://github.com/anthropics/claude-plugins-official)
+  [x] frontend-design
+[-] vercel  1/9 on  (git https://github.com/vercel-labs/agent-skills)
+  [x] react-best-practices
+```
+
+`[x]` on, `[ ]` off, `[-]` some on. Nothing on disk has changed yet: `on` and `off` only edit `~/.skllz/config.json`.
+
+### 3. Look before writing
+
+```console
+$ npx skllz apply --dry-run
+would write 7 skill(s) to ~/.claude/skills/my-skills
+  docx  <- anthropic/docx
+  frontend-design  <- frontend-design/frontend-design
+  issue-draft  <- centaur/issue-draft
+  pdf  <- anthropic/pdf
+  react-best-practices  <- vercel/react-best-practices
+  ui-review  <- centaur/ui-review
+  xlsx  <- anthropic/xlsx
+warning: ui-review refers to plugin files that are not copied: ${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md
+```
+
+The warning is explained in [Skills that need files from their plugin](#skills-that-need-files-from-their-plugin).
+
+### 4. Write
+
+```console
+$ npx skllz apply
+wrote 7 skill(s) to ~/.claude/skills/my-skills
+Claude Code loads it in the next session as my-skills@skills-dir
+```
+
+The result is an ordinary plugin folder:
+
+```
+~/.claude/skills/my-skills/
+  .claude-plugin/plugin.json
+  .skllz-output.json          # what was applied; marks the folder as skllz's
+  skills/
+    docx/  frontend-design/  issue-draft/  pdf/  react-best-practices/  ui-review/  xlsx/
+```
+
+In the next session the skills appear as `my-skills:pdf`, `my-skills:ui-review` and so on: the handful you picked, in one namespace, instead of every skill of four sources.
+
+### 5. Check
+
+```console
+$ npx skllz status
+config: ~/.skllz/config.json
+plugin: my-skills -> ~/.claude/skills/my-skills (up to date)
+skills on: 7
+  anthropic: 3/19 on
+  centaur: 2/28 on
+  frontend-design: 1/1 on
+  vercel: 1/9 on
+warning: 1 skill(s) refer to plugin files that are not copied; "skllz apply --dry-run" lists them
+```
+
+`up to date` means the folder holds exactly what the configuration selects, with the same content. After an `on`, `off` or an upstream change it says `behind the config: run "skllz apply"`.
+
+## Two skills with one name
+
+`frontend-design` exists in anthropics/skills and, as a plugin of its own, in anthropics/claude-plugins-official. With both on, `apply` stops before writing anything:
+
+```console
+$ npx skllz apply
+skllz: two skills would share a name: frontend-design (anthropic/frontend-design, frontend-design/frontend-design). Turn one off, or rename one with "as" in the config
+```
+
+Two ways out:
+
+- **Keep one.** `npx skllz off anthropic/frontend-design`. (In the walkthrough this happened on its own, because the whole `anthropic` source was switched off first.)
+- **Keep both under different names.** Add `"as"` to one of them in `~/.skllz/config.json`:
+
+  ```json
+  "anthropic": {
+    "skills": { "frontend-design": { "enabled": true, "as": "frontend-design-anthropic" } }
+  }
+  ```
+
+  `apply` then writes it as `skills/frontend-design-anthropic/`.
+
+Installing both plugins through Claude Code would have loaded both, as `anthropic:frontend-design`-style names from two plugins; installing both with `skills` would have let the second overwrite the first.
+
+## Following upstream
+
+```console
+$ npx skllz update
+anthropic: no change
+centaur: no change
+frontend-design: no change
+vercel: no change
+```
+
+`update` runs `git pull` in each clone and compares every skill's content with the last scan. When a source does change, the report looks like this:
+
+```
+centaur: 3 change(s)
+  + new-skill (off: turn on with skllz on)
+  - retired-skill
+  ~ ui-review
+```
+
+- `+` a skill appeared upstream. It starts **off**: your sessions do not change until you decide.
+- `-` a skill disappeared. If it was on, `apply` and `status` warn that it is gone.
+- `~` a skill's files changed. The next `apply` copies the new content.
+
+A source you trust to follow fully can take new skills as on: set `"newSkills": "on"` on it in the configuration.
+
+`update` never writes the plugin; run `apply` when you have read the report.
+
+## Skills that need files from their plugin
+
+Some skills are not only a `SKILL.md`. centaur's `ui-review` reads `${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md`, a file that lives in the plugin, outside the skill's folder. Lifted out alone, the skill would point at a file that is not there.
+
+skllz does not hide this. Every such reference is listed by `apply --dry-run` and `apply`, and summarised by `status`. Today you have two choices for such a skill:
+
+- keep using it from its plugin installed through Claude Code, and leave it off in skllz; or
+- use it from skllz knowing which file it will miss.
+
+Copying those files along (a small manifest of what each skill needs, resolved on `apply`) is the next piece of work.
+
+## Living next to installed plugins
+
+The plugin skllz writes is loaded **in addition to** whatever you installed through Claude Code or with `skills`. If centaur is also installed as a plugin, the session has both `centaur:ui-review` and `my-skills:ui-review`. For now, switch the installed copy off yourself:
+
+```console
+$ claude plugin list
+$ claude plugin disable centaur@<marketplace>
+```
+
+Showing installed plugins and standalone skills inside `skllz status`, reporting names they share with your plugin, and switching installed plugins off and back on from skllz is tracked in [#6](https://github.com/receptron/skllz/issues/6).
+
+## Comparison
+
+| | Claude Code plugins | Vercel `skills` | skllz |
+|---|---|---|---|
+| What you choose | a whole plugin | individual skills | individual skills, or a whole source |
+| Many sources at once | yes, one plugin each | yes | yes |
+| Turn a skill off and back on | no (whole plugin only) | remove, then add again | `off` / `on`, choices remembered |
+| Switch a whole source off, keep the picks | disable the plugin | no | `off <source>` / `on <source>` |
+| Namespace | `<plugin>:<skill>` per plugin | flat, next to your own skills | one: `<your-plugin>:<skill>` |
+| Same name from two sources | both load, under two plugin names | the second install overwrites the first; `--rename` | `apply` stops and names both; `as` renames |
+| New skill upstream | loads on the next plugin update | `update --discover` installs it | reported, starts off |
+| Files outside the skill folder | travel with the plugin | not installed | reported; copying them is next |
+| Hooks, agents, MCP, commands | yes | no | no |
+| Agents supported | Claude Code | Claude Code, Codex, Cursor, Gemini CLI and many more | Claude Code |
+| Where it writes | `~/.claude/plugins/` | `.agents/skills/` plus links in each agent's folder | `~/.claude/skills/<your-plugin>/` |
+
+The short version: plugins keep a skill and its files together but give you no choice inside them; `skills` gives you the choice and works across agents, but takes skills out of their plugin and puts them all in one flat folder; skllz keeps each source whole, gives you the choice with memory, and writes one plugin.
+
+## Undoing everything
+
+```sh
+rm -rf ~/.claude/skills/my-skills   # the plugin skllz wrote
+rm -rf ~/.skllz                     # the configuration and the clones
+```
+
+Nothing else on your machine was touched.
