@@ -103,6 +103,44 @@ test("a second source with the same skill name is a collision until renamed", as
   assert.equal((await skllz("apply")).code, 0);
 });
 
+test("rename writes a skill under another name, refuses one in use, and --reset undoes it", async () => {
+  assert.equal((await skllz("on", "local")).code, 0);
+  const named = await skllz("rename", "local/alpha", "alpha-local");
+  assert.equal(named.code, 0, named.stderr);
+  assert.match(named.stdout, /local\/alpha -> alpha-local/);
+  assert.equal((await skllz("apply")).code, 0);
+  assert.ok(existsSync(path.join(outDir, "skills", "alpha-local", "SKILL.md")));
+  assert.ok(existsSync(path.join(outDir, "skills", "alpha", "SKILL.md")));
+  const taken = await skllz("rename", "up/beta", "alpha-local");
+  assert.equal(taken.code, 1);
+  assert.match(taken.stderr, /"alpha-local" is already the name of local\/alpha, which is on/);
+  const shared = await skllz("rename", "local/alpha", "gamma");
+  assert.equal(shared.code, 0, shared.stderr);
+  assert.match(shared.stderr, /warning: up\/gamma is also written as gamma/);
+  assert.deepEqual(await json("rename", "local/alpha", "--reset"), {
+    skill: "local/alpha",
+    as: null,
+    warnings: [],
+    notes: [],
+  });
+  assert.equal((await skllz("apply")).code, 1);
+  assert.equal((await skllz("off", "local")).code, 0);
+  assert.equal((await skllz("apply")).code, 0);
+});
+
+test("rename needs a skill and exactly one of a new name or --reset", async () => {
+  const refusedWithUsage = async (...args: string[]) => {
+    const result = await skllz("rename", ...args);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /usage: skllz rename <source>\/<skill> <new-name>/);
+  };
+  await refusedWithUsage();
+  await refusedWithUsage("local/alpha");
+  await refusedWithUsage("local/alpha", "x", "--reset");
+  assert.match((await skllz("rename", "local", "x")).stderr, /expected <source>\/<skill>, got "local"/);
+  assert.match((await skllz("rename", "local/alpha", "a b")).stderr, /"a b" is not a valid skill name/);
+});
+
 test("apply refuses a folder skllz did not write", async () => {
   const configFile = path.join(home, ".skllz", "config.json");
   const config = JSON.parse(readFileSync(configFile, "utf8"));

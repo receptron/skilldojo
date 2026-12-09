@@ -6,6 +6,7 @@ import { deps } from "./commands/deps.ts";
 import type { Command, CommandOutput, Options } from "./commands/context.ts";
 import { list } from "./commands/list.ts";
 import { plugins } from "./commands/plugins.ts";
+import { rename } from "./commands/rename.ts";
 import { status } from "./commands/status.ts";
 import { off, on } from "./commands/toggle.ts";
 import { update } from "./commands/update.ts";
@@ -13,7 +14,7 @@ import { SkllzError, errorMessage } from "./errors.ts";
 import { skllzHome } from "./io/paths.ts";
 import { packageVersion } from "./version.ts";
 
-const COMMANDS: Record<string, Command> = { add, list, on, off, update, apply, status, plugins, deps };
+const COMMANDS: Record<string, Command> = { add, list, on, off, rename, update, apply, status, plugins, deps };
 
 const HELP = [
   "skllz — pick skills from many repositories and plugins, and assemble them into one Claude Code plugin",
@@ -21,6 +22,7 @@ const HELP = [
   "  skllz add <git-url|path> [--name n] [--skills-dir d] [--ref branch]",
   "  skllz list                         every source and skill as a tree",
   "  skllz on|off <source>[/<skill>]    switch a whole source or one skill",
+  "  skllz rename <source>/<skill> <n>  write a skill under another name (--reset: its own name again)",
   "  skllz update [<source>]            git pull, then report added / removed / changed skills",
   "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
   "  skllz status                       what is on, and whether the plugin is up to date",
@@ -41,6 +43,7 @@ const parse = (argv: string[]) =>
       json: { type: "boolean", default: false },
       yes: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
+      reset: { type: "boolean", default: false },
       name: { type: "string" },
       "skills-dir": { type: "string" },
       ref: { type: "string" },
@@ -55,6 +58,7 @@ const optionsOf = ({ values }: Parsed): Options => ({
   json: values.json,
   yes: values.yes,
   dryRun: values["dry-run"],
+  reset: values.reset,
   ...(values.name === undefined ? {} : { name: values.name }),
   ...(values["skills-dir"] === undefined ? {} : { skillsDir: values["skills-dir"] }),
   ...(values.ref === undefined ? {} : { ref: values.ref }),

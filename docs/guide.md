@@ -152,21 +152,13 @@ warning: 1 skill(s) refer to plugin files that are not copied; "skllz apply --dr
 
 ```console
 $ npx skllz apply
-skllz: two skills would share a name: frontend-design (anthropic/frontend-design, frontend-design/frontend-design). Turn one off, or rename one with "as" in the config
+skllz: two skills would share a name: frontend-design (anthropic/frontend-design, frontend-design/frontend-design). Turn one off, or give one another name with "skllz rename <source>/<skill> <new-name>"
 ```
 
 Two ways out:
 
 - **Keep one.** `npx skllz off anthropic/frontend-design`. (In the walkthrough this happened on its own, because the whole `anthropic` source was switched off first.)
-- **Keep both under different names.** Add `"as"` to one of them in `~/.skllz/config.json`:
-
-  ```json
-  "anthropic": {
-    "skills": { "frontend-design": { "enabled": true, "as": "frontend-design-anthropic" } }
-  }
-  ```
-
-  `apply` then writes it as `skills/frontend-design-anthropic/`.
+- **Keep both under different names.** `npx skllz rename anthropic/frontend-design frontend-design-anthropic`. This records `"as": "frontend-design-anthropic"` on that skill in `~/.skllz/config.json`, and `apply` then writes it as `skills/frontend-design-anthropic/`. A name that a skill that is on is already written under is refused; `--reset` in place of the new name gives the skill its own name back.
 
 Installing both plugins through Claude Code would have loaded both, as `anthropic:frontend-design`-style names from two plugins; installing both with `skills` would have let the second overwrite the first.
 
@@ -259,7 +251,7 @@ note: a running Claude Code session picks this up when it restarts
 | Turn a skill off and back on | no (whole plugin only) | remove, then add again | `off` / `on`, choices remembered |
 | Switch a whole source off, keep the picks | disable the plugin | no | `off <source>` / `on <source>` |
 | Namespace | `<plugin>:<skill>` per plugin | flat, next to your own skills | one: `<your-plugin>:<skill>` |
-| Same name from two sources | both load, under two plugin names | the second install overwrites the first; `--rename` | `apply` stops and names both; `as` renames |
+| Same name from two sources | both load, under two plugin names | the second install overwrites the first; `--rename` | `apply` stops and names both; `skllz rename` |
 | New skill upstream | loads on the next plugin update | `update --discover` installs it | reported, starts off |
 | Files outside the skill folder | travel with the plugin | not installed | copied when a manifest declares them; the rest reported |
 | Hooks, agents, MCP, commands | yes | no | no |
