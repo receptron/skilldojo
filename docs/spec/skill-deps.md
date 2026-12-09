@@ -86,7 +86,7 @@ Other skills **of the same source** this skill invokes or reads.
 
 | field | type | default | meaning |
 |---|---|---|---|
-| `name` | string | — | The skill's folder name in the source. |
+| `name` | string | — | The skill's folder name in the source: one segment matching skllz's skill-name rule (`[A-Za-z0-9][A-Za-z0-9._-]*`), so never a path. It is looked up among the skills skllz discovered in the source, never joined onto a folder; a name that is not among them is a missing skill. |
 | `required` | boolean | `true` | Whether the skill fails without it. |
 
 ### `plugins`
@@ -129,7 +129,7 @@ skllz can supply files and skills, so for those a missing required entry stops `
 | `skills` | pulled in (below); error if the skill does not exist in the source | warning if the skill is off or does not exist |
 | `plugins` | warning naming `source` | note |
 | `commands` | warning | note |
-| `mentions` | (no `required` field) ignored by `apply` and `status`, never copied; an error only for [`deps check`](#drift-check-skllz-deps-check-skill-folder) | |
+| `mentions` | (no `required` field) a missing path is ignored by `apply` and `status`, never copied, and an error only for [`deps check`](#drift-check-skllz-deps-check-skill-folder). A path that breaks the path rules still makes the manifest malformed | |
 
 "Missing" for a file includes a path that contains a symbolic link. Warnings and notes are reported by `apply`, `apply --dry-run` and `status` like every other warning, and are hidden by `apply --yes`.
 
@@ -158,7 +158,7 @@ The plan is computed from the configuration and the sources every time; dependen
 
 A **reference** in `SKILL.md` is the text `${CLAUDE_PLUGIN_ROOT}/` followed by a path: every character up to the first whitespace, quote (`"` `'` `` ` ``), `)`, `]`, `>`, `,` or `;`, with any trailing `.` or `:` removed. Nothing else is a reference: `${CLAUDE_PLUGIN_ROOT}` with no `/` after it, a bare relative path, or a path with `\`.
 
-A reference under `skills/<name>/` (another skill's folder, as in `mortal` reading `skills/godmode/SKILL.md`) is **covered** by a `skills` entry naming `<name>`: the skill is copied to that very folder of the output plugin, unless it is renamed with `as` (then `apply` warns, see [Conflicts](#conflicts)). Any other reference is **covered** when it equals a `files` or `mentions` path, or lies inside a folder entry: the folder path (which ends in `/`) is a prefix of it, so `tools/foo/` covers `tools/foo/bar` and `tools/foo/` itself but not `tools/foobar`. A reference that ends in `/` is covered only by a folder entry for the same folder or one above it.
+A reference under `skills/<name>/`, where `<name>` follows the same rule as a `skills` entry's `name` (another skill's folder, as in `mortal` reading `skills/godmode/SKILL.md`) is **covered** by a `skills` entry naming `<name>`: the skill is copied to that very folder of the output plugin, unless it is renamed with `as` (then `apply` warns, see [Conflicts](#conflicts)). Any other reference is **covered** when it equals a `files` or `mentions` path, or lies inside a folder entry: the folder path (which ends in `/`) is a prefix of it, so `tools/foo/` covers `tools/foo/bar` and `tools/foo/` itself but not `tools/foobar`. A reference that ends in `/` is covered only by a folder entry for the same folder or one above it.
 
 ### Drift check: `skllz deps check <skill-folder>...`
 
