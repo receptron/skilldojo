@@ -1,0 +1,55 @@
+{
+  "name": "skls",
+  "version": "0.0.1",
+  "description": "Pick the skills you want from many repositories and plugins, and assemble them into one Claude Code plugin.",
+  "license": "MIT",
+  "author": "receptron",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/receptron/skls.git"
+  },
+  "homepage": "https://github.com/receptron/skls#readme",
+  "bugs": "https://github.com/receptron/skls/issues",
+  "keywords": [
+    "claude-code",
+    "skills",
+    "agent-skills",
+    "plugin",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "skls": "lib/cli.js"
+  },
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "lint": "eslint src test",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"test/test_*.ts\"",
+    "prepublishOnly": "yarn build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10",
+    "@types/node": "^24",
+    "eslint": "^10",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}
