@@ -117,6 +117,23 @@ test("the screen reads keys, redraws on resize, and puts the terminal back once 
   assert.equal(output.listenerCount("resize"), 0);
 });
 
+test("a terminal that fails while the screen opens is put back and the error is reported", () => {
+  const { input, output, rawModes } = fakeTerminal();
+  const failing = Object.assign(input, {
+    setRawMode(mode: boolean) {
+      rawModes.push(mode);
+      if (mode) throw new Error("not a tty");
+      return failing;
+    },
+  });
+  const exitListeners = process.listenerCount("exit");
+  assert.throws(() => openScreen(failing, output), /not a tty/);
+  assert.deepEqual(rawModes, [true, false]);
+  assert.equal(failing.listenerCount("keypress"), 0);
+  assert.equal(output.listenerCount("resize"), 0);
+  assert.equal(process.listenerCount("exit"), exitListeners);
+});
+
 test("skllz tui refuses without a terminal, and with --json", async () => {
   const home = path.join(root, "cli");
   const { skllz, json } = cliIn(home);

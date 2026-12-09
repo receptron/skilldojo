@@ -223,3 +223,14 @@ test("the list scrolls to keep the cursor visible, and the screen fits the termi
   assert.equal(scrolled(press(down, "top"), size).top, 0);
   assert.equal(scrolled(initialState(many), { rows: 1, columns: 80 }).top, 0);
 });
+
+test("a terminal too short for the header and message lines shows only the list, never more lines than it has", () => {
+  const state = press(initialState(sample()), "down", "open", "down");
+  [1, 2, 3, 4, 5].forEach((rows) => {
+    const size = { rows, columns: 80 };
+    const lines = render(scrolled(state, size), size);
+    assert.ok(lines.length <= rows, `${rows}: ${lines.length}`);
+    assert.equal(lines.filter((line) => line.includes(INVERSE)).length, 1, `${rows}: cursor line shown`);
+  });
+  assert.deepEqual(render(state, { rows: 3, columns: 80 }).map(plain), ["▸ ○ a  0/2 on", "▾ ◐ b  1/2 on", "    ● x"]);
+});

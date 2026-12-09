@@ -154,7 +154,9 @@ export const savedState = (state: TuiState): TuiState => ({
 
 export const saveFailed = (state: TuiState, error: string): TuiState => ({ ...state, message: `not saved: ${error}` });
 
-const bodyHeight = (size: Size): number => Math.max(1, size.rows - HEADER_LINES - FOOTER_LINES);
+const CHROME_LINES = HEADER_LINES + FOOTER_LINES;
+const hasChrome = (size: Size): boolean => size.rows > CHROME_LINES;
+const bodyHeight = (size: Size): number => (hasChrome(size) ? size.rows - CHROME_LINES : Math.max(1, size.rows));
 
 export const scrolled = (state: TuiState, size: Size): TuiState => {
   const height = bodyHeight(size);
@@ -205,9 +207,12 @@ const bodyLines = (state: TuiState, size: Size): string[] => {
     .map(({ text, index }) => (index === state.cursor ? `${INVERSE}${text}${RESET}` : text));
 };
 
-export const render = (state: TuiState, size: Size): string[] => [
-  cut(headerLine(state), size.columns),
-  cut(HELP_LINE, size.columns),
-  ...bodyLines(state, size),
-  cut(footerLine(state), size.columns),
-];
+export const render = (state: TuiState, size: Size): string[] =>
+  hasChrome(size)
+    ? [
+        cut(headerLine(state), size.columns),
+        cut(HELP_LINE, size.columns),
+        ...bodyLines(state, size),
+        cut(footerLine(state), size.columns),
+      ]
+    : bodyLines(state, size);

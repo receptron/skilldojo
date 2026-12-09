@@ -92,7 +92,7 @@ $ npx skllz list
 
 `[x]` on, `[ ]` off, `[-]` some on. Nothing on disk has changed yet: `on` and `off` only edit `~/.skllz/config.json`.
 
-The same choices can be made on one screen with `npx skllz tui`: the same tree, with `●` on, `○` off and `◐` partly on. Arrow keys (or `j`/`k`) move, right and left open and close a source, space switches the line under the cursor by the same rules as `on` / `off`, `s` saves and `q` quits (asking once if something is unsaved). Skills that are on and would be written under one name are marked. It also only edits `~/.skllz/config.json`, and refuses to save over changes another `skllz` made while it was open.
+The same choices can be made on one screen with `npx skllz tui`: the tree of sources and skills (skills pulled in only as a dependency are shown by `list`, not here), with `●` on, `○` off and `◐` partly on. Arrow keys (or `j`/`k`) move, right and left open and close a source, space switches the line under the cursor by the same rules as `on` / `off`, `s` saves and `q` quits (asking once if something is unsaved); Ctrl-C quits at once without saving. Skills that are on and would be written under one name are marked. It also only edits `~/.skllz/config.json`, and refuses to save over changes another `skllz` made while it was open.
 
 ### 3. Look before writing
 

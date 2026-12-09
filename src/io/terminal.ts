@@ -45,6 +45,21 @@ const restorer = (input: TerminalInput, output: TerminalOutput, detach: () => vo
   };
 };
 
+const start = (input: TerminalInput, output: TerminalOutput, close: () => void): void => {
+  try {
+    input.setRawMode(true);
+    input.resume();
+    output.write(ENTER);
+  } catch (error) {
+    try {
+      close();
+    } catch {
+      // the setup error is the one worth reporting
+    }
+    throw error;
+  }
+};
+
 export const openScreen = (input: TerminalInput, output: TerminalOutput): Screen => {
   const queue: Queue = { pressed: [], waiting: [] };
   const onKey = (_text: string | undefined, press: KeyPress | undefined) => deliver(queue, press ?? {});
@@ -58,9 +73,7 @@ export const openScreen = (input: TerminalInput, output: TerminalOutput): Screen
     process.off("exit", close);
   });
   process.on("exit", close);
-  input.setRawMode(true);
-  input.resume();
-  output.write(ENTER);
+  start(input, output, close);
   return {
     size: () => ({
       rows: known(output.rows, FALLBACK_SIZE.rows),
