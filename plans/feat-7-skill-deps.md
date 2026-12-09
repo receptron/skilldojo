@@ -57,3 +57,14 @@ They are split because each can be merged or reverted alone: PR 1 changes what `
 - `deps check` / `deps suggest` (PR 2).
 - Reading installed plugins (#6); until then every `plugins` entry is reported as not checked.
 - Symbolic links inside a skill's own folder are copied by `fs.cp` as they are today; whether to refuse them like declared files is a separate question.
+
+## PR 2: `deps check` / `deps suggest`
+
+Both take skill folders on disk, need no skllz configuration and take no lock: they are for skill authors and their CI.
+
+- **Locate** (io): the folder must hold `SKILL.md`. The source is its git work tree (`git rev-parse --show-toplevel`); a folder outside git is refused with that reason. The file listing gives the plugin root (`pluginRootOf`, as `apply`) and the sibling skills (discovery with the folder's parent as skills folder). The folder name is the skill's name.
+- **Drift** (core, pure): manifest text, `SKILL.md` text, siblings and the facts about `files` / `mentions` paths (gathered by `inspectEntries`, so a symbolic link counts as missing, as on `apply`) → errors and suggestions. Errors: malformed manifest; an uncovered reference (no manifest: every reference); a `files` or `mentions` path missing; a `skills` entry naming no sibling. Suggestions: `/<name>` of a sibling, other than the skill itself, that no `skills` entry names. Any error exits 1.
+- **Mentions** (core, pure): `/<name>` after start of line, whitespace or an opening quote/bracket, not followed by `/`, trailing `.` stripped, counted only for sibling names.
+- **Suggest** (core, pure): references → `files` (`skills/<name>/...` → `skills`, required), sibling mentions → `skills`, optional; a reference breaking the path rules is reported and left out. Written with `wx`, so an existing `skill-deps.json` is never replaced; `--dry-run` prints it instead.
+- **Exit status**: `CommandOutput.failed` makes the CLI exit 1 after printing.
+- A reference into the skill's own folder (`skills/<self>/...`) is treated as the spec says (covered only by a `skills` entry naming it); raised for review rather than changed here.

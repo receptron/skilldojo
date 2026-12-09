@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { add } from "./commands/add.ts";
 import { apply } from "./commands/apply.ts";
+import { deps } from "./commands/deps.ts";
 import type { Command, CommandOutput, Options } from "./commands/context.ts";
 import { list } from "./commands/list.ts";
 import { status } from "./commands/status.ts";
@@ -11,7 +12,7 @@ import { SkllzError, errorMessage } from "./errors.ts";
 import { skllzHome } from "./io/paths.ts";
 import { packageVersion } from "./version.ts";
 
-const COMMANDS: Record<string, Command> = { add, list, on, off, update, apply, status };
+const COMMANDS: Record<string, Command> = { add, list, on, off, update, apply, status, deps };
 
 const HELP = [
   "skllz — pick skills from many repositories and plugins, and assemble them into one Claude Code plugin",
@@ -22,6 +23,8 @@ const HELP = [
   "  skllz update [<source>]            git pull, then report added / removed / changed skills",
   "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
   "  skllz status                       what is on, and whether the plugin is up to date",
+  "  skllz deps check <skill-folder>... compare skill-deps.json with SKILL.md (exits 1 on drift)",
+  "  skllz deps suggest <skill-folder>  write a first skill-deps.json (--dry-run prints it)",
   "",
   "  --json  machine-readable output     SKLLZ_HOME  where config and clones live (default ~/.skllz)",
 ];
@@ -54,6 +57,7 @@ const optionsOf = ({ values }: Parsed): Options => ({
 });
 
 const print = (result: CommandOutput, json: boolean): void => {
+  if (result.failed === true) process.exitCode = 1;
   if (json) {
     console.log(
       JSON.stringify(
