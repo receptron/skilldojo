@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { describeIssues } from "./issues.ts";
+import { manifestSchema } from "./manifest.ts";
 import { NAME_PATTERN, NAME_RULE } from "./names.ts";
 import { fail, ok, type Result } from "./result.ts";
 
@@ -15,6 +17,7 @@ export const sourceSchema = z.object({
   newSkills: z.enum(["on", "off"]).default("off"),
   skills: z.record(nameSchema, skillSettingSchema).default({}),
   lastScan: z.record(nameSchema, z.string()).default({}),
+  dependencies: z.record(nameSchema, manifestSchema).optional(),
 });
 
 export const configSchema = z.object({
@@ -33,9 +36,6 @@ export const defaultConfig = (): Config => ({
   plugin: { name: DEFAULT_PLUGIN_NAME, outDir: `~/.claude/skills/${DEFAULT_PLUGIN_NAME}` },
   sources: {},
 });
-
-const describeIssues = (error: z.ZodError): string =>
-  error.issues.map((issue) => `${issue.path.join(".") || "(top level)"}: ${issue.message}`).join("; ");
 
 export const parseConfig = (value: unknown): Result<Config> => {
   const parsed = configSchema.safeParse(value);

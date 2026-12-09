@@ -1,35 +1,146 @@
+import { resolveClosure, type Selected } from "./closure.ts";
 import type { Config } from "./config.ts";
-import { own } from "./names.ts";
+import { entryKey, NO_FACTS, type Facts } from "./facts.ts";
+import type { FileEntry } from "./manifest.ts";
+import { clashesOf, withAncestors, type Clash, type OutputNode } from "./nodes.ts";
+import { underRoot } from "./plugin-root.ts";
+import { PLUGIN_ROOT_PREFIX, references, skillOfReference, uncovered } from "./references.ts";
+import { outputName, skillKey, type ScannedSkill } from "./scanned.ts";
 import { isSkillEnabled } from "./tree.ts";
 
-export type ScannedSkill = { source: string; skill: string; dir: string; hash: string; text: string };
-export type Copy = { source: string; skill: string; dir: string; hash: string; to: string };
+export type Copy = { source: string; skill: string; dir: string; hash: string; to: string; pulledBy: string[] };
+export type FileCopy = { source: string; from: string; to: string; hash: string; entry: string; entryFrom: string };
 export type Collision = { to: string; from: string[] };
 export type Reference = { to: string; paths: string[] };
-export type ApplyPlan = { copies: Copy[]; collisions: Collision[]; references: Reference[]; missing: string[] };
-
-const PLUGIN_ROOT_REFERENCE = /\$\{CLAUDE_PLUGIN_ROOT\}[^\s"'`)\]]*/g;
-
-export const pluginRootReferences = (text: string): string[] =>
-  [...new Set(text.match(PLUGIN_ROOT_REFERENCE) ?? [])].sort();
-
-const isEnabled = (config: Config, scanned: ScannedSkill): boolean => {
-  const source = own(config.sources, scanned.source);
-  return source !== undefined && isSkillEnabled(source, scanned.skill);
+export type ApplyPlan = {
+  copies: Copy[];
+  files: FileCopy[];
+  collisions: Collision[];
+  conflicts: Collision[];
+  references: Reference[];
+  missing: string[];
+  errors: string[];
+  warnings: string[];
+  notes: string[];
 };
 
-const outputName = (config: Config, scanned: ScannedSkill): string =>
-  own(config.sources, scanned.source)?.skills[scanned.skill]?.as ?? scanned.skill;
+type Findings = { errors: string[]; warnings: string[]; notes: string[] };
+const noFindings = (): Findings => ({ errors: [], warnings: [], notes: [] });
 
-const collisionsOf = (copies: readonly Copy[]): Collision[] => {
-  const byName = Map.groupBy(copies, (copy) => copy.to);
-  return [...byName.entries()]
-    .filter(([, group]) => group.length > 1)
-    .map(([to, group]) => ({ to, from: group.map((copy) => `${copy.source}/${copy.skill}`) }));
+const merge = (all: readonly Findings[]): Findings => ({
+  errors: all.flatMap((item) => item.errors),
+  warnings: all.flatMap((item) => item.warnings),
+  notes: all.flatMap((item) => item.notes),
+});
+
+const copyOf = (config: Config, { scanned, pulledBy }: Selected): Copy => ({
+  source: scanned.source,
+  skill: scanned.skill,
+  dir: scanned.dir,
+  hash: scanned.hash,
+  to: outputName(config, scanned),
+  pulledBy: [...pulledBy].sort(),
+});
+
+const entryFiles = (item: Selected, entry: FileEntry, facts: Facts): { files: FileCopy[]; findings: Findings } => {
+  const { source, pluginRoot } = item.scanned;
+  const found = facts.entries.get(entryKey({ source, pluginRoot, path: entry.path }));
+  if (found?.present === true) {
+    const files = found.files.map((file) => ({
+      source,
+      from: underRoot(pluginRoot, file.path),
+      to: file.path,
+      hash: file.hash,
+      entry: entry.path,
+      entryFrom: underRoot(pluginRoot, entry.path),
+    }));
+    return { files, findings: noFindings() };
+  }
+  const key = skillKey(item.scanned);
+  const findings = noFindings();
+  if (entry.required) findings.errors.push(`${key} needs ${entry.path}, which is missing in source ${source}`);
+  else findings.warnings.push(`${key} can use ${entry.path}, which is missing in source ${source}; skipped`);
+  return { files: [], findings };
 };
+
+const uniqueFiles = (files: readonly FileCopy[]): FileCopy[] =>
+  [...new Map(files.map((file) => [`${file.source}\0${file.from}`, file])).values()].sort((a, b) =>
+    a.to.localeCompare(b.to),
+  );
+
+const filesOf = (selected: readonly Selected[], facts: Facts): { files: FileCopy[]; findings: Findings } => {
+  const results = selected.flatMap((item) =>
+    (item.manifest?.files ?? []).map((entry) => entryFiles(item, entry, facts)),
+  );
+  return {
+    files: uniqueFiles(results.flatMap((result) => result.files)),
+    findings: merge(results.map((r) => r.findings)),
+  };
+};
+
+const NOT_CHECKED = "not checked: skllz cannot read the installed plugins yet";
+
+const externalFindings = (item: Selected, facts: Facts): Findings => {
+  const key = skillKey(item.scanned);
+  const findings = noFindings();
+  (item.manifest?.plugins ?? []).forEach((entry) => {
+    const where = entry.source === undefined ? "" : ` (${entry.source})`;
+    (entry.required ? findings.warnings : findings.notes).push(
+      `${key} needs plugin ${entry.name}${where}; ${NOT_CHECKED}`,
+    );
+  });
+  (item.manifest?.commands ?? [])
+    .filter((entry) => !facts.commands.has(entry.name))
+    .forEach((entry) => {
+      (entry.required ? findings.warnings : findings.notes).push(
+        `${key} needs command ${entry.name}, which is not on the PATH`,
+      );
+    });
+  return findings;
+};
+
+const namedSkills = (item: Selected): string[] => [
+  ...new Set([
+    ...(item.manifest?.skills ?? []).map((entry) => entry.name),
+    ...references(item.scanned.text).flatMap((reference) => skillOfReference(reference) ?? []),
+  ]),
+];
+
+const renameWarnings = (config: Config, selected: readonly Selected[]): string[] => {
+  const copied = new Map(selected.map((item) => [skillKey(item.scanned), outputName(config, item.scanned)]));
+  return selected.flatMap((item) =>
+    namedSkills(item).flatMap((name) => {
+      const as = copied.get(`${item.scanned.source}/${name}`);
+      return as === undefined || as === name
+        ? []
+        : [`${skillKey(item.scanned)} refers to ${item.scanned.source}/${name} by name, but it is copied as ${as}`];
+    }),
+  );
+};
+
+const referencesOf = (config: Config, selected: readonly Selected[]): Reference[] =>
+  selected
+    .map((item) => ({
+      to: outputName(config, item.scanned),
+      paths: uncovered(item.manifest, item.scanned.text).map((path) => `${PLUGIN_ROOT_PREFIX}${path}`),
+    }))
+    .filter((reference) => reference.paths.length > 0)
+    .sort((a, b) => a.to.localeCompare(b.to));
+
+const nodesOf = (copies: readonly Copy[], files: readonly FileCopy[]): OutputNode[] => [
+  ...copies.flatMap((copy) =>
+    withAncestors({ path: `skills/${copy.to}`, kind: "skill", identity: `${copy.source}/${copy.skill}` }),
+  ),
+  ...files.flatMap((file) => withAncestors({ path: file.to, kind: "file", identity: `${file.source}/${file.from}` })),
+];
+
+const asCollision = (clash: Clash): Collision => ({
+  to: clash.kind === "skills" ? clash.path.slice("skills/".length) : clash.path,
+  from: clash.from,
+});
 
 const missingOf = (config: Config, scanned: readonly ScannedSkill[]): string[] => {
-  const found = new Set(scanned.map((item) => `${item.source}/${item.skill}`));
+  const found = new Set(scanned.map(skillKey));
   return Object.entries(config.sources)
     .flatMap(([name, source]) =>
       Object.keys(source.skills)
@@ -40,15 +151,23 @@ const missingOf = (config: Config, scanned: readonly ScannedSkill[]): string[] =
     .sort();
 };
 
-export const buildPlan = (config: Config, scanned: readonly ScannedSkill[]): ApplyPlan => {
-  const enabled = scanned.filter((item) => isEnabled(config, item));
-  const named = enabled.map((item) => ({ item, to: outputName(config, item) }));
-  const copies = named
-    .map(({ item, to }) => ({ source: item.source, skill: item.skill, dir: item.dir, hash: item.hash, to }))
+export const buildPlan = (config: Config, scanned: readonly ScannedSkill[], facts: Facts = NO_FACTS): ApplyPlan => {
+  const closure = resolveClosure(config, scanned);
+  const copies = closure.selected
+    .map((item) => copyOf(config, item))
     .sort((a, b) => a.to.localeCompare(b.to) || a.source.localeCompare(b.source));
-  const references = named
-    .map(({ item, to }) => ({ to, paths: pluginRootReferences(item.text) }))
-    .filter((reference) => reference.paths.length > 0)
-    .sort((a, b) => a.to.localeCompare(b.to));
-  return { copies, collisions: collisionsOf(copies), references, missing: missingOf(config, scanned) };
+  const { files, findings } = filesOf(closure.selected, facts);
+  const external = merge(closure.selected.map((item) => externalFindings(item, facts)));
+  const renamed = { ...noFindings(), warnings: renameWarnings(config, closure.selected) };
+  const all = merge([{ ...closure, notes: [] }, findings, external, renamed]);
+  const clashes = clashesOf(nodesOf(copies, files));
+  return {
+    copies,
+    files,
+    collisions: clashes.filter((clash) => clash.kind === "skills").map(asCollision),
+    conflicts: clashes.filter((clash) => clash.kind === "files").map(asCollision),
+    references: referencesOf(config, closure.selected),
+    missing: missingOf(config, scanned),
+    ...all,
+  };
 };
