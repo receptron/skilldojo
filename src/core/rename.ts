@@ -1,25 +1,14 @@
 import { withSource, type Config, type Source } from "./config.ts";
-import { outputKey } from "./manifest.ts";
 import { isValidName, NAME_RULE, own } from "./names.ts";
 import { fail, ok, type Result } from "./result.ts";
 import { knownSkill, sourceNamed, type Target } from "./toggle.ts";
-import { isSkillEnabled } from "./tree.ts";
+import { sameWrittenName, writtenNames, type Written } from "./written.ts";
 
 export type Renamed = { config: Config; as: string | null; sharedWithOff: string[] };
 
-type Written = { key: string; name: string; on: boolean };
-
-const writtenBy = (sourceName: string, source: Source): Written[] =>
-  Object.keys(source.lastScan).map((skill) => ({
-    key: `${sourceName}/${skill}`,
-    name: own(source.skills, skill)?.as ?? skill,
-    on: isSkillEnabled(source, skill),
-  }));
-
 const othersWriting = (config: Config, key: string, name: string): Written[] =>
-  Object.entries(config.sources)
-    .flatMap(([sourceName, source]) => writtenBy(sourceName, source))
-    .filter((written) => written.key !== key && outputKey(written.name) === outputKey(name))
+  writtenNames(config)
+    .filter((written) => written.key !== key && sameWrittenName(written.name, name))
     .sort((a, b) => a.key.localeCompare(b.key));
 
 const keysOf = (written: readonly Written[]): string => written.map((item) => item.key).join(", ");
