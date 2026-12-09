@@ -58,7 +58,12 @@ const statusLocked: Command = async (context) => {
       sources,
     },
     lines,
-    [...plan.errors, ...(await planWarnings(config, plan, false)), ...sharedNames(plan.copies, seen.elsewhere)],
+    [
+      ...plan.errors,
+      ...(await planWarnings(config, plan, false)),
+      ...seen.warnings,
+      ...sharedNames(plan.copies, seen.elsewhere),
+    ],
     plan.notes,
   );
 };

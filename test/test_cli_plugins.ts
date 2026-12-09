@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { listInstalledPlugins } from "../src/io/claude.ts";
 import { scanSkillsRoot, withSkills } from "../src/io/loaded.ts";
 import { cliIn } from "./cli-harness.ts";
 
@@ -16,6 +17,15 @@ const installPath = path.join(root, "cache", "centaur");
 const put = (file: string, body = "# skill\n") => {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, body);
+};
+
+const fakeClaude = (dir: string, json: string, exitCode = 0) => {
+  if (process.platform === "win32") {
+    put(path.join(dir, "claude.cmd"), `@echo off\r\necho ${json}\r\nexit /b ${exitCode}\r\n`);
+    return;
+  }
+  put(path.join(dir, "claude"), `#!/bin/sh\n/bin/cat <<'EOF'\n${json}\nEOF\nexit ${exitCode}\n`);
+  chmodSync(path.join(dir, "claude"), 0o755);
 };
 
 const linksWork = (() => {
@@ -46,8 +56,7 @@ before(() => {
     { id: "centaur@m", enabled: true, scope: "user", installPath },
     { id: "cc-plugin-easel@builtin", enabled: false, scope: "user" },
   ];
-  put(path.join(bin, "claude"), `#!/bin/sh\n/bin/cat <<'EOF'\n${JSON.stringify(listed)}\nEOF\n`);
-  chmodSync(path.join(bin, "claude"), 0o755);
+  fakeClaude(bin, JSON.stringify(listed));
   const config = { version: 1, plugin: { name: "mine", outDir: path.join(skillsRoot, "mine") }, sources: {} };
   put(path.join(home, ".skllz", "config.json"), JSON.stringify(config));
 });
@@ -64,7 +73,11 @@ test("the standalone folder: plain and linked skills, other plugins; skllz's own
     { name: "plain", origin: { kind: "folder" } },
   ];
   assert.deepEqual(found.standalone, expected);
-  assert.deepEqual(await scanSkillsRoot(path.join(root, "absent")), { standalone: [], skillsDirPlugins: [] });
+  assert.deepEqual(await scanSkillsRoot(path.join(root, "absent")), {
+    standalone: [],
+    skillsDirPlugins: [],
+    unreadable: [],
+  });
 });
 
 test("an installed plugin's skills are the valid folders holding SKILL.md", async () => {
@@ -72,7 +85,7 @@ test("an installed plugin's skills are the valid folders holding SKILL.md", asyn
   assert.deepEqual(seen?.skills, ["ui-review"]);
 });
 
-test("plugins lists what else loads and the names it shares", { skip: process.platform === "win32" }, async () => {
+test("plugins lists what else loads and the names it shares", async () => {
   const { skllz } = cliIn(home, { PATH: bin });
   assert.equal((await skllz("add", source, "--name", "local")).code, 0);
   const shown = await skllz("plugins");
@@ -86,7 +99,6 @@ test("plugins lists what else loads and the names it shares", { skip: process.pl
 
 test("status does not call claude, and still warns about a standalone skill of the same name", async () => {
   const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere") });
-  if (process.platform === "win32") assert.equal((await skllz("add", source, "--name", "local")).code, 0);
   const status = await skllz("status");
   assert.equal(status.code, 0, status.stderr);
   assert.match(status.stderr, /plain is also loaded from the standalone skill/);
@@ -100,3 +112,78 @@ test("without claude, plugins says so and still shows the standalone folder", as
   assert.match(shown.stderr, /cannot list the installed plugins \("claude plugin list --json"\)/);
   assert.match(shown.stdout, /standalone skills in /);
 });
+
+test("claude failing or hanging is a reason, never a crash", { skip: process.platform === "win32" }, async () => {
+  const failing = path.join(root, "failing-bin");
+  fakeClaude(failing, "Not logged in", 1);
+  const failed = await listInstalledPlugins({ env: { PATH: failing } });
+  assert.equal(failed.ok, false);
+  if (!failed.ok) assert.match(failed.error, /cannot list the installed plugins/);
+  const hanging = path.join(root, "hanging-bin");
+  put(path.join(hanging, "claude"), "#!/bin/sh\nexec /bin/sleep 5\n");
+  chmodSync(path.join(hanging, "claude"), 0o755);
+  const started = Date.now();
+  const timedOut = await listInstalledPlugins({ env: { PATH: hanging }, timeout_ms: 200 });
+  assert.equal(timedOut.ok, false);
+  assert.ok(Date.now() - started < 4000);
+});
+
+test("with nothing shared, status prints what it printed before and never runs claude", async () => {
+  const quiet = path.join(root, "quiet");
+  const called = path.join(root, "claude-was-called");
+  const spy = path.join(root, "spy-bin");
+  if (process.platform === "win32") put(path.join(spy, "claude.cmd"), `@echo off\r\necho x > "${called}"\r\n`);
+  else {
+    put(path.join(spy, "claude"), `#!/bin/sh\n/usr/bin/touch "${called}"\n`);
+    chmodSync(path.join(spy, "claude"), 0o755);
+  }
+  const quietHome = path.join(quiet, "home");
+  put(path.join(quietHome, ".claude", "skills", "unrelated", "SKILL.md"));
+  put(path.join(quiet, "src", "skills", "only-mine", "SKILL.md"));
+  const outDir = path.join(quiet, "out", "mine");
+  put(
+    path.join(quietHome, ".skllz", "config.json"),
+    JSON.stringify({ version: 1, plugin: { name: "mine", outDir }, sources: {} }),
+  );
+  const { skllz } = cliIn(quietHome, { PATH: spy });
+  assert.equal((await skllz("add", path.join(quiet, "src"), "--name", "q")).code, 0);
+  const status = await skllz("status");
+  assert.equal(status.code, 0, status.stderr);
+  assert.equal(status.stderr, "");
+  assert.deepEqual(status.stdout.trimEnd().split("\n").slice(1), [
+    `plugin: mine -> ${outDir} (not written yet)`,
+    "skills on: 1",
+    "  q: 1/1 on",
+  ]);
+  const json = JSON.parse((await skllz("status", "--json")).stdout);
+  assert.deepEqual(Object.keys(json).sort(), [
+    "config",
+    "notes",
+    "outDir",
+    "output",
+    "plugin",
+    "skillsOn",
+    "sources",
+    "warnings",
+  ]);
+  assert.equal(existsSync(called), false);
+});
+
+test(
+  "an unreadable folder in the skills folder is skipped with a warning",
+  { skip: process.platform === "win32" || process.getuid?.() === 0 },
+  async () => {
+    const locked = path.join(skillsRoot, "locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0o000);
+    try {
+      const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere") });
+      const status = await skllz("status");
+      assert.equal(status.code, 0, status.stderr);
+      assert.match(status.stderr, /cannot read .*locked, skipped/);
+      assert.match(status.stderr, /plain is also loaded from the standalone skill/);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  },
+);

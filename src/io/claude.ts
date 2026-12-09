@@ -8,10 +8,16 @@ const CLAUDE_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 const run = promisify(execFile);
 
-export const listInstalledPlugins = async (): Promise<Result<InstalledPlugin[]>> => {
+export type ClaudeRun = { timeout_ms?: number; env?: NodeJS.ProcessEnv };
+
+export const listInstalledPlugins = async ({
+  timeout_ms = CLAUDE_TIMEOUT_MS,
+  env = process.env,
+}: ClaudeRun = {}): Promise<Result<InstalledPlugin[]>> => {
   try {
     const { stdout } = await run("claude", ["plugin", "list", "--json"], {
-      timeout: CLAUDE_TIMEOUT_MS,
+      timeout: timeout_ms,
+      env,
       maxBuffer: MAX_OUTPUT_BYTES,
       shell: process.platform === "win32",
     });

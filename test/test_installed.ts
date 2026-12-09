@@ -67,6 +67,7 @@ test("disabled plugins do not load, so they share nothing; Unicode forms compare
   const cafe = [{ to: "café", source: "a", skill: "café" }];
   assert.equal(sharedNames(cafe, elsewhere({ standalone: [{ name: "café", origin: { kind: "folder" } }] })).length, 1);
   assert.deepEqual(sharedNames([], elsewhere({ standalone: [{ name: "x", origin: { kind: "folder" } }] })), []);
+  assert.deepEqual(sharedNames(written, elsewhere({ installed: [{ plugin: builtIn("b@builtin"), skills: [] }] })), []);
 });
 
 test("the view lists marketplace plugins with skill counts and built-ins apart", () => {
