@@ -1,6 +1,6 @@
 # Spec: skill dependencies (`skill-deps.json`), version 1
 
-Status: draft for #7. Nothing here is implemented yet.
+Status: agreed for #7. Nothing here is implemented yet.
 
 ## Why
 
@@ -195,8 +195,10 @@ Precedence, per skill: the configuration entry replaces the shipped `skill-deps.
 
 A JSON Schema for version 1 will be published at `schema/skill-deps.v1.json` in this repository, so editors can validate the file; skllz validates with the same rules.
 
-## Open questions
+## Decisions
 
-1. The file name. `skill-deps.json` is self-explaining and unlikely to clash; an Agent Skills-wide convention, if one appears, should win.
-2. Whether `files` should default to `required: true` (current draft) or require it to be stated.
-3. Cross-source skill dependencies (a skill of source A needing a skill of source B) are left out; a `plugins` entry covers the common case.
+Settled while this spec was a draft; change them here, with the reason, if they turn out wrong.
+
+1. **The file is `skill-deps.json`.** It says what it is and is unlikely to clash with another tool's file. If Agent Skills adopts a convention for the same information, skllz follows it and reads this name as well.
+2. **`required` defaults to `true`, in every list.** A forgotten `required` then fails loudly (`apply` stops on a missing file) instead of quietly producing a skill that does not work. Only what a skill can do without is written `"required": false`.
+3. **Version 1 has no skill dependencies across sources.** `skills` names skills of the same source only. A skill that needs a skill of another plugin says so with a `plugins` entry; a cross-source `skills` entry can be added in a later version if it is asked for.
