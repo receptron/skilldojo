@@ -85,6 +85,20 @@ test("a plugin that lists its skills turns on only those, from their shared fold
   });
 });
 
+test("listed skills are found from the plugin's own folder, not the repository's top", () => {
+  const entry = { name: "tools", source: "./plugins/tools", skills: ["./skills/one", "./skills/two"] };
+  const result = pluginOrigin("tools@official", known, manifest([entry]));
+  assert.equal(result.ok && result.value.skillsDir, "plugins/tools/skills");
+});
+
+test("a renamed lock entry is found by its folder and written under its installed name", () => {
+  const planned = lockOrigins(
+    lock({ "my-pdf": { source: "o/r", sourceType: "github", skillPath: "skills/pdf", skillName: "pdf" } }),
+    {},
+  );
+  assert.deepEqual(planned.origins[0]?.only, [{ name: "pdf", as: "my-pdf" }]);
+});
+
 test("plugins that cannot be imported say why", () => {
   const entries = [
     { name: "npm", source: { source: "npm", package: "x" } },

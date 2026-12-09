@@ -251,7 +251,7 @@ If you already installed plugins through Claude Code, or skills with Vercel's `s
 
 ### Plugins installed through Claude Code
 
-`skllz import plugin` asks Claude Code which plugins are installed (`claude plugin list --json`), looks each one up in its marketplace (`~/.claude/plugins/known_marketplaces.json` and the marketplace's `.claude-plugin/marketplace.json`), and adds the git repository the marketplace names, with that plugin's skills folder. With no id it takes every enabled plugin; name ids to take only those.
+`skllz import plugin` asks Claude Code which plugins are installed (`claude plugin list --json`), looks each one up in its marketplace (`~/.claude/plugins/known_marketplaces.json` and the marketplace's `.claude-plugin/marketplace.json`), and adds the git repository the marketplace names (or the marketplace's folder, for a marketplace added from a local folder), with that plugin's skills folder. With no id it takes every enabled plugin; name ids to take only those.
 
 Anthropic's `document-skills` plugin, from the `anthropics/skills` marketplace, lists four skills of the repository's nineteen. Imported, it becomes a source with those four on:
 
