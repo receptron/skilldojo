@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -8,6 +8,8 @@ import { runSession, saveUnchanged, type Session } from "../src/commands/tui.ts"
 import type { Config } from "../src/core/config.ts";
 import { initialState, type KeyPress } from "../src/core/tui.ts";
 import { loadConfig, saveConfig } from "../src/io/config-store.ts";
+import { isReadFailure, scanAllSources, scanEnabledSources } from "../src/io/scan.ts";
+import { SkllzError } from "../src/errors.ts";
 import { openScreen } from "../src/io/terminal.ts";
 import { cliIn } from "./cli-harness.ts";
 import { configWith, source } from "./helpers.ts";
@@ -160,4 +162,46 @@ test("skllz tui refuses without a terminal, and with --json", async () => {
   assert.match(plain.stderr, /skllz tui needs a terminal/);
   assert.deepEqual(await json("tui"), { error: 'skllz tui is interactive; "skllz list --json" gives the same tree' });
   assert.ok(!existsSync(path.join(home, ".skllz", "config.json")));
+});
+
+test("every source is read for the view, and one that cannot be read is named instead of stopping it", async () => {
+  const folder = path.join(root, "readable");
+  mkdirSync(path.join(folder, "skills", "s1"), { recursive: true });
+  writeFileSync(path.join(folder, "skills", "s1", "SKILL.md"), "# s1\n");
+  const config = configWith({
+    off: source({ kind: "path", location: folder, enabled: false }),
+    gone: source({ kind: "path", location: path.join(root, "missing") }),
+  });
+  const { scanned, unreadable } = await scanAllSources(path.join(root, "scan-home"), config);
+  assert.deepEqual(
+    scanned.map((item) => `${item.source}/${item.skill}`),
+    ["off/s1"],
+  );
+  assert.equal(unreadable.length, 1);
+  assert.match(unreadable[0] ?? "", /^gone \(/);
+  await assert.rejects(scanEnabledSources(path.join(root, "scan-home"), config));
+  const onlyOff = configWith({ off: source({ kind: "path", location: folder, enabled: false }) });
+  assert.deepEqual(await scanEnabledSources(path.join(root, "scan-home"), onlyOff), []);
+});
+
+test("only a failure to read files counts as an unreadable source; anything else still stops", () => {
+  assert.ok(isReadFailure(Object.assign(new Error("no such file"), { code: "ENOENT" })));
+  assert.ok(isReadFailure(new SkllzError("cannot read")));
+  assert.ok(!isReadFailure(new TypeError("x is undefined")));
+  assert.ok(!isReadFailure(Object.assign(new Error("odd"), { code: 7 })));
+  assert.ok(!isReadFailure("text"));
+});
+
+test("an unexpected error while reading sources for the view stops it instead of hiding the source", async () => {
+  const config = configWith({ a: source() });
+  await assert.rejects(
+    scanAllSources(root, config, async () => {
+      throw new TypeError("bug");
+    }),
+    /bug/,
+  );
+  const reported = await scanAllSources(root, config, async () => {
+    throw Object.assign(new Error("gone"), { code: "ENOENT" });
+  });
+  assert.deepEqual(reported, { scanned: [], unreadable: ["a (gone)"] });
 });

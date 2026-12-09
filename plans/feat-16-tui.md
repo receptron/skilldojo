@@ -16,7 +16,7 @@ unsaved changes
 ```
 
 - Sources sorted as in `skllz list`; a source opens to the skills of its last scan. `●` on, `○` off, `◐` partly on.
-- A skill that is on and shares its written name with another skill that is on is marked `! same name as <source>/<skill>`, compared as `apply` compares folder names. Skills pulled in only as a dependency are not part of this check (they need the scanned sources); `apply` still stops on such a clash.
+- A skill that is on and shares its written name with another skill that is on is marked `! same name as <source>/<skill>`, compared as `apply` compares folder names. In this step skills pulled in only as a dependency were not part of the check (they need the scanned sources); #18 replaced it with `apply`'s own plan, which includes them.
 - The last line is a message: what just happened, or that there are unsaved changes.
 - Lines are cut to the terminal's width; the list scrolls to keep the cursor visible; the screen redraws on resize.
 

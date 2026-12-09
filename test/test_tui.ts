@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Config } from "../src/core/config.ts";
+import type { ScannedSkill } from "../src/core/scanned.ts";
 import { toggle } from "../src/core/toggle.ts";
 import {
   HELP_LINE,
@@ -179,6 +180,25 @@ test("unsaved changes show on the last line when there is no message", () => {
   assert.equal(render(dirty, WIDE).at(-1), "unsaved changes");
 });
 
+const scannedOf = (config: Config, manifests: Record<string, object> = {}): ScannedSkill[] =>
+  Object.entries(config.sources).flatMap(([name, item]) =>
+    Object.keys(item.lastScan).map((skill) => {
+      const manifest = manifests[`${name}/${skill}`];
+      return {
+        source: name,
+        skill,
+        dir: `skills/${skill}`,
+        hash: `h-${skill}`,
+        text: "",
+        pluginRoot: "",
+        manifestText: manifest === undefined ? null : JSON.stringify({ version: 1, ...manifest }),
+      };
+    }),
+  );
+
+const opened = (config: Config, scanned: ScannedSkill[]): string[] =>
+  render({ ...initialState(config, scanned), open: Object.keys(config.sources) }, WIDE).map(plain);
+
 test("skills that are on and would be written under one name are marked with the other", () => {
   const config = configWith({
     p: source({ skills: { dup: { enabled: true } }, lastScan: { dup: "1" } }),
@@ -187,10 +207,49 @@ test("skills that are on and would be written under one name are marked with the
       lastScan: { other: "2", off: "3" },
     }),
   });
-  const lines = render(press(initialState(config), "open", "down", "down", "open"), WIDE).map(plain);
-  assert.ok(lines.includes("    ● dup  ! same name as q/other"));
+  const lines = opened(config, scannedOf(config));
+  assert.ok(lines.includes("    ● dup  ! same name as q/other"), lines.join("\n"));
   assert.ok(lines.includes("    ● other -> DUP  ! same name as p/dup"));
   assert.ok(lines.includes("    ○ off -> dup"));
+});
+
+test("a skill pulled in by another is shown with who needs it, and a clash with it is marked", () => {
+  const config = configWith({
+    a: source({ skills: { top: { enabled: true } }, lastScan: { top: "1", dep: "2" } }),
+    b: source({ skills: { dep: { enabled: true } }, lastScan: { dep: "3" } }),
+  });
+  const lines = opened(config, scannedOf(config, { "a/top": { skills: [{ name: "dep" }] } }));
+  assert.ok(lines.includes("    + dep  <- needed by a/top  ! same name as b/dep"), lines.join("\n"));
+  assert.ok(lines.includes("    ● dep  ! same name as a/dep"));
+  assert.match(lines[0] ?? "", /2 skill\(s\) on, 1 pulled in/);
+});
+
+test("what a source switched off would pull in is not shown, as apply would not copy it", () => {
+  const config = configWith({
+    a: source({ enabled: false, skills: { top: { enabled: true } }, lastScan: { top: "1", dep: "2" } }),
+  });
+  const lines = opened(config, scannedOf(config, { "a/top": { skills: [{ name: "dep" }] } }));
+  assert.ok(lines.includes("    ○ dep"), lines.join("\n"));
+  const on = press(
+    initialState(config, scannedOf(config, { "a/top": { skills: [{ name: "dep" }] } })),
+    "toggle",
+    "open",
+  );
+  assert.ok(render(on, WIDE).map(plain).includes("    + dep  <- needed by a/top"));
+});
+
+test("without the scanned sources nothing is pulled in or marked", () => {
+  const config = configWith({
+    p: source({ skills: { dup: { enabled: true } }, lastScan: { dup: "1" } }),
+    q: source({ skills: { dup: { enabled: true } }, lastScan: { dup: "2" } }),
+  });
+  assert.ok(!opened(config, []).some((line) => line.includes("same name")));
+});
+
+test("a message given when the view opens is shown until the first key", () => {
+  const state = initialState(sample(), [], "could not read x");
+  assert.equal(render(state, WIDE).at(-1), "could not read x");
+  assert.equal(render(press(state, "down"), WIDE).at(-1), "");
 });
 
 test("an empty configuration says how to add a source", () => {
@@ -238,4 +297,25 @@ test("a terminal too short for the header and message lines shows only the list,
     assert.equal(lines.filter((line) => line.includes(INVERSE)).length, 1, `${rows}: cursor line shown`);
   });
   assert.deepEqual(render(state, { rows: 3, columns: 80 }).map(plain), ["▸ ○ a  0/2 on", "▾ ◐ b  1/2 on", "    ● x"]);
+});
+
+test("a pulled-in skill found by the scan but not in the last recorded scan still gets a row and its marks", () => {
+  const config = configWith({
+    a: source({ skills: { top: { enabled: true } }, lastScan: { top: "1" } }),
+    b: source({ skills: { dep: { enabled: true } }, lastScan: { dep: "2" } }),
+  });
+  const scanned = [
+    ...scannedOf(config, { "a/top": { skills: [{ name: "dep" }] } }),
+    ...scannedOf(configWith({ a: source({ lastScan: { dep: "3" } }) })),
+  ];
+  const state = { ...initialState(config, scanned), open: ["a"] };
+  assert.deepEqual(rowsOf(state), [
+    { source: "a" },
+    { source: "a", skill: "dep" },
+    { source: "a", skill: "top" },
+    { source: "b" },
+  ]);
+  const lines = render(state, WIDE).map(plain);
+  assert.ok(lines.includes("    + dep  <- needed by a/top  ! same name as b/dep"), lines.join("\n"));
+  assert.equal(press(state, "bottom").cursor, 3);
 });

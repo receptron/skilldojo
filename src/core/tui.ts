@@ -4,8 +4,9 @@ import { own } from "./names.ts";
 import type { Result } from "./result.ts";
 import { toggle } from "./toggle.ts";
 import { buildTree, isSkillEnabled, type SourceState, type TreeSkill, type TreeSource } from "./tree.ts";
+import type { ScannedSkill } from "./scanned.ts";
 import { cutToWidth } from "./width.ts";
-import { sharedByOn } from "./written.ts";
+import { viewOf, type TuiView } from "./tui-view.ts";
 
 export type Key = "up" | "down" | "top" | "bottom" | "open" | "close" | "toggle" | "save" | "quit" | "abort";
 export type Effect = "none" | "save" | "exit";
@@ -14,6 +15,7 @@ export type Size = { rows: number; columns: number };
 export type Row = { source: string; skill?: string };
 export type TuiState = {
   config: Config;
+  scanned: readonly ScannedSkill[];
   saved: Config;
   open: readonly string[];
   cursor: number;
@@ -26,16 +28,18 @@ export const HELP_LINE = "↑↓ move  →← open/close  space on/off  s save  
 const HEADER_LINES = 2;
 const FOOTER_LINES = 1;
 const STATE_MARK: Record<SourceState, string> = { on: "●", off: "○", partial: "◐" };
+const PULLED_MARK = "+";
 const INVERSE = "\x1b[7m";
 const RESET = "\x1b[0m";
 
-export const initialState = (config: Config): TuiState => ({
+export const initialState = (config: Config, scanned: readonly ScannedSkill[] = [], message = ""): TuiState => ({
   config,
+  scanned,
   saved: config,
   open: [],
   cursor: 0,
   top: 0,
-  message: "",
+  message,
   quitArmed: false,
 });
 
@@ -71,8 +75,17 @@ const rowsOfSource = (source: TreeSource, open: readonly string[]): Row[] => [
   ...(open.includes(source.name) ? source.skills.map((skill) => ({ source: source.name, skill: skill.name })) : []),
 ];
 
-export const rowsOf = (state: TuiState): Row[] =>
-  buildTree(state.config).flatMap((source) => rowsOfSource(source, state.open));
+type Drawn = { tree: readonly TreeSource[]; view: TuiView };
+
+const drawnOf = (state: TuiState): Drawn => {
+  const view = viewOf(state.config, state.scanned);
+  return { tree: buildTree(state.config, view.pulled), view };
+};
+
+const rowsFrom = (tree: readonly TreeSource[], open: readonly string[]): Row[] =>
+  tree.flatMap((source) => rowsOfSource(source, open));
+
+export const rowsOf = (state: TuiState): Row[] => rowsFrom(drawnOf(state).tree, state.open);
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
@@ -164,51 +177,59 @@ export const scrolled = (state: TuiState, size: Size): TuiState => {
   return state;
 };
 
+const skillMark = (skill: TreeSkill): string => {
+  if (skill.enabled) return STATE_MARK.on;
+  return skill.pulledBy === undefined ? STATE_MARK.off : PULLED_MARK;
+};
+
 const skillText = (skill: TreeSkill, shared: readonly string[]): string =>
   [
-    `    ${skill.enabled ? STATE_MARK.on : STATE_MARK.off} ${skill.name}`,
+    `    ${skillMark(skill)} ${skill.name}`,
     skill.as === undefined ? "" : ` -> ${skill.as}`,
+    skill.pulledBy === undefined || skill.enabled ? "" : `  <- needed by ${skill.pulledBy.join(", ")}`,
     shared.length === 0 ? "" : `  ! same name as ${shared.join(", ")}`,
   ].join("");
 
 const sourceText = (source: TreeSource, isOpen: boolean): string =>
   `${isOpen ? "▾" : "▸"} ${STATE_MARK[source.state]} ${source.name}  ${source.enabledCount}/${source.skills.length} on`;
 
-type Drawn = { tree: readonly TreeSource[]; shared: ReadonlyMap<string, string[]> };
-
 const rowText = (state: TuiState, drawn: Drawn, row: Row): string => {
   const source = drawn.tree.find((item) => item.name === row.source);
   if (source === undefined) return "";
   if (row.skill === undefined) return sourceText(source, state.open.includes(source.name));
   const skill = source.skills.find((item) => item.name === row.skill);
-  const shared = drawn.shared.get(`${row.source}/${row.skill}`) ?? [];
+  const shared = drawn.view.shared.get(`${row.source}/${row.skill}`) ?? [];
   return skill === undefined ? "" : skillText(skill, shared);
 };
 
-const headerLine = (state: TuiState): string => {
-  const on = buildTree(state.config).reduce((count, source) => count + source.enabledCount, 0);
-  return `skllz  plugin ${state.config.plugin.name}  ·  ${on} skill(s) on`;
+const pulledOnly = (tree: readonly TreeSource[]): number =>
+  tree.flatMap((source) => source.skills).filter((skill) => !skill.enabled && skill.pulledBy !== undefined).length;
+
+const headerLine = (state: TuiState, tree: readonly TreeSource[]): string => {
+  const on = tree.reduce((count, source) => count + source.enabledCount, 0);
+  const pulled = pulledOnly(tree);
+  return `skllz  plugin ${state.config.plugin.name}  ·  ${on} skill(s) on${pulled === 0 ? "" : `, ${pulled} pulled in`}`;
 };
 
 const footerLine = (state: TuiState): string =>
   state.message !== "" ? state.message : isDirty(state) ? "unsaved changes" : "";
 
-const bodyLines = (state: TuiState, size: Size): string[] => {
-  const tree = buildTree(state.config);
-  if (tree.length === 0) return ['No sources yet. Add one with "skllz add <git-url|path>".'];
-  const drawn = { tree, shared: sharedByOn(state.config) };
-  return rowsOf(state)
+const bodyLines = (state: TuiState, drawn: Drawn, size: Size): string[] => {
+  if (drawn.tree.length === 0) return ['No sources yet. Add one with "skllz add <git-url|path>".'];
+  return rowsFrom(drawn.tree, state.open)
     .map((row, index) => ({ text: cutToWidth(rowText(state, drawn, row), size.columns), index }))
     .slice(state.top, state.top + bodyHeight(size))
     .map(({ text, index }) => (index === state.cursor ? `${INVERSE}${text}${RESET}` : text));
 };
 
-export const render = (state: TuiState, size: Size): string[] =>
-  hasChrome(size)
+export const render = (state: TuiState, size: Size): string[] => {
+  const drawn = drawnOf(state);
+  return hasChrome(size)
     ? [
-        cutToWidth(headerLine(state), size.columns),
+        cutToWidth(headerLine(state, drawn.tree), size.columns),
         cutToWidth(HELP_LINE, size.columns),
-        ...bodyLines(state, size),
+        ...bodyLines(state, drawn, size),
         cutToWidth(footerLine(state), size.columns),
       ]
-    : bodyLines(state, size);
+    : bodyLines(state, drawn, size);
+};

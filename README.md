@@ -70,7 +70,7 @@ One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz 
 | `skllz list` | The tree: `[x]` on, `[ ]` off, `[-]` partly on. |
 | `skllz on\|off <source>[/<skill>] ...` | Switch sources or skills. Only the configuration changes until `apply`. |
 | `skllz rename <source>/<skill> <new-name>` | Write that skill under another name (`"as"` in the configuration). Refused if a skill that is on is already written under that name; `--reset` instead of a new name gives the skill its own name back. |
-| `skllz tui` | The tree on one screen (without skills pulled in only as a dependency): arrow keys move, space switches, `s` saves the configuration, `q` quits, Ctrl-C quits without saving. Marks skills switched on that share a name (a skill pulled in only as a dependency is not checked here; `apply` still stops on it). Needs a terminal. |
+| `skllz tui` | The tree on one screen, including skills pulled in by a dependency: arrow keys move, space switches, `s` saves the configuration, `q` quits, Ctrl-C quits without saving. Marks every name clash `apply` would stop on. Reads every source when it opens. Needs a terminal. |
 | `skllz update [<source>]` | `git pull` each git source and report `+` appeared, `-` disappeared, `~` changed. |
 | `skllz apply [--dry-run] [--yes]` | Write the plugin. `--dry-run` shows what would be copied; `--yes` hides warnings. |
 | `skllz status` | What is on, and whether the written plugin is up to date with the configuration. Warns when a skill shares its name with a skill folder in `~/.claude/skills`. |

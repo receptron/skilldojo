@@ -92,7 +92,7 @@ $ npx skllz list
 
 `[x]` on, `[ ]` off, `[-]` some on. Nothing on disk has changed yet: `on` and `off` only edit `~/.skllz/config.json`.
 
-The same choices can be made on one screen with `npx skllz tui`: the tree of sources and skills (skills pulled in only as a dependency are shown by `list`, not here), with `●` on, `○` off and `◐` partly on. Arrow keys (or `j`/`k`) move, right and left open and close a source, space switches the line under the cursor by the same rules as `on` / `off`, `s` saves and `q` quits (asking once if something is unsaved); Ctrl-C quits at once without saving. Skills switched on that would be written under one name are marked; a clash with a skill pulled in only as a dependency is not, and `apply` still stops on it. It also only edits `~/.skllz/config.json`, and refuses to save over changes another `skllz` made while it was open.
+The same choices can be made on one screen with `npx skllz tui`: the tree of sources and skills, with `●` on, `○` off, `◐` partly on and `+` pulled in because a skill that is on needs it (`<- needed by ...`, as `list` shows it). Arrow keys (or `j`/`k`) move, right and left open and close a source, space switches the line under the cursor by the same rules as `on` / `off`, `s` saves and `q` quits (asking once if something is unsaved); Ctrl-C quits at once without saving. Every name clash `apply` would stop on is marked, pulled-in skills included; the view works it out the way `apply` does, from every source read once when it opens. It also only edits `~/.skllz/config.json`, and refuses to save over changes another `skllz` made while it was open.
 
 ### 3. Look before writing
 

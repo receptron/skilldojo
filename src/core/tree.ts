@@ -31,8 +31,11 @@ const treeSkill = (source: Source, name: string, pulledBy: readonly string[] = [
   };
 };
 
+const pulledFrom = (name: string, pulled: PulledIn): string[] =>
+  [...pulled.keys()].filter((key) => key.startsWith(`${name}/`)).map((key) => key.slice(name.length + 1));
+
 const treeSource = (name: string, source: Source, pulled: PulledIn): TreeSource => {
-  const skills = Object.keys(source.lastScan)
+  const skills = [...new Set([...Object.keys(source.lastScan), ...pulledFrom(name, pulled)])]
     .sort()
     .map((skill) => treeSkill(source, skill, pulled.get(`${name}/${skill}`)));
   const enabledCount = skills.filter((skill) => skill.enabled).length;
