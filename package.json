@@ -1,5 +1,5 @@
 {
-  "name": "skls",
+  "name": "@receptron/skls",
   "version": "0.0.1",
   "description": "Pick the skills you want from many repositories and plugins, and assemble them into one Claude Code plugin.",
   "license": "MIT",
@@ -51,5 +51,8 @@
     "prettier": "^3.10.2",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

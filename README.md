@@ -5,8 +5,10 @@ Pick the skills you want from many repositories and Claude Code plugins, switch 
 > Early days: this version only prints a greeting.
 
 ```sh
-npx skls
+npx @receptron/skls
 ```
+
+The command it installs is `skls`. npm refused the bare name `skls` as too similar to existing packages, so the package is scoped.
 
 Requires Node 24 or later.
 
