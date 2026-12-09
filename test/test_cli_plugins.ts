@@ -9,7 +9,8 @@ import { cliIn } from "./cli-harness.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "skllz-plugins-"));
 const home = path.join(root, "home");
-const skillsRoot = path.join(home, ".claude", "skills");
+const configDir = path.join(root, "claude-config");
+const skillsRoot = path.join(configDir, "skills");
 const bin = path.join(root, "bin");
 const source = path.join(root, "source");
 const installPath = path.join(root, "cache", "centaur");
@@ -21,10 +22,12 @@ const put = (file: string, body = "# skill\n") => {
 
 const fakeClaude = (dir: string, json: string, exitCode = 0) => {
   if (process.platform === "win32") {
-    put(path.join(dir, "claude.cmd"), `@echo off\r\necho ${json}\r\nexit /b ${exitCode}\r\n`);
+    const check = `if not "%*"=="plugin list --json" exit /b 9`;
+    put(path.join(dir, "claude.cmd"), `@echo off\r\n${check}\r\necho ${json}\r\nexit /b ${exitCode}\r\n`);
     return;
   }
-  put(path.join(dir, "claude"), `#!/bin/sh\n/bin/cat <<'EOF'\n${json}\nEOF\nexit ${exitCode}\n`);
+  const check = `[ "$*" = "plugin list --json" ] || exit 9`;
+  put(path.join(dir, "claude"), `#!/bin/sh\n${check}\n/bin/cat <<'EOF'\n${json}\nEOF\nexit ${exitCode}\n`);
   chmodSync(path.join(dir, "claude"), 0o755);
 };
 
@@ -86,7 +89,7 @@ test("an installed plugin's skills are the valid folders holding SKILL.md", asyn
 });
 
 test("plugins lists what else loads and the names it shares", async () => {
-  const { skllz } = cliIn(home, { PATH: bin });
+  const { skllz } = cliIn(home, { PATH: bin, CLAUDE_CONFIG_DIR: configDir });
   assert.equal((await skllz("add", source, "--name", "local")).code, 0);
   const shown = await skllz("plugins");
   assert.equal(shown.code, 0, shown.stderr);
@@ -95,10 +98,23 @@ test("plugins lists what else loads and the names it shares", async () => {
   assert.match(shown.stdout, /other plugin in .*: theirs \(1 skill\(s\)\)/);
   assert.match(shown.stderr, /ui-review is also loaded from plugin centaur@m; "claude plugin disable centaur@m"/);
   assert.match(shown.stderr, /plain is also loaded from the standalone skill/);
+  const json = JSON.parse((await skllz("plugins", "--json")).stdout);
+  assert.equal(json.skillsRoot, skillsRoot);
+  assert.deepEqual(json.installed, [
+    { id: "centaur@m", enabled: true, scope: "user", builtIn: false, skills: ["ui-review"] },
+    { id: "cc-plugin-easel@builtin", enabled: false, scope: "user", builtIn: true, skills: [] },
+  ]);
+  assert.deepEqual(json.skillsDirPlugins, [{ name: "theirs", skills: ["inner"] }]);
+  assert.deepEqual(
+    json.standalone.find((skill: { name: string }) => skill.name === "plain"),
+    { name: "plain", origin: { kind: "folder" } },
+  );
+  assert.equal(json.shared.length, 2);
+  assert.deepEqual(json.warnings, json.shared);
 });
 
 test("status does not call claude, and still warns about a standalone skill of the same name", async () => {
-  const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere") });
+  const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere"), CLAUDE_CONFIG_DIR: configDir });
   const status = await skllz("status");
   assert.equal(status.code, 0, status.stderr);
   assert.match(status.stderr, /plain is also loaded from the standalone skill/);
@@ -106,7 +122,7 @@ test("status does not call claude, and still warns about a standalone skill of t
 });
 
 test("without claude, plugins says so and still shows the standalone folder", async () => {
-  const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere") });
+  const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere"), CLAUDE_CONFIG_DIR: configDir });
   const shown = await skllz("plugins");
   assert.equal(shown.code, 0, shown.stderr);
   assert.match(shown.stderr, /cannot list the installed plugins \("claude plugin list --json"\)/);
@@ -177,7 +193,7 @@ test(
     mkdirSync(locked);
     chmodSync(locked, 0o000);
     try {
-      const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere") });
+      const { skllz } = cliIn(home, { PATH: path.join(root, "nowhere"), CLAUDE_CONFIG_DIR: configDir });
       const status = await skllz("status");
       assert.equal(status.code, 0, status.stderr);
       assert.match(status.stderr, /cannot read .*locked, skipped/);
