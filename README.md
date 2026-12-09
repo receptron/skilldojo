@@ -58,7 +58,7 @@ skllz keeps **every source whole**, and builds **one plugin of your own** from t
 3. **Following upstream is visible.** `skllz update` runs `git pull` and reports, per source, which skills **appeared**, **disappeared** or **changed**. A skill that appears upstream starts **off**: an update never silently changes what your sessions load. (Set `"newSkills": "on"` on a source you trust to follow it fully.)
 4. **The output is an ordinary plugin.** `skllz apply` copies the skills that are on into `~/.claude/skills/<name>/` with a `.claude-plugin/plugin.json`. `claude plugin init --help` describes this folder as one Claude Code "auto-loads next session as `<name>@skills-dir`"; skllz writes the same layout, so nothing has to be installed. Your skills appear as `<name>:<skill>`, one namespace for everything you chose.
 5. **Conflicts are caught before they load.** Two skills that would end up with the same name stop `apply` and are named, until you turn one off or rename it (`"as"` in the config).
-6. **Dependencies are surfaced.** `apply` lists every `${CLAUDE_PLUGIN_ROOT}` path a copied skill refers to that is not copied with it. Resolving them, so that a skill brings its scripts and docs along, is the next step (see [Roadmap](#roadmap)).
+6. **Dependencies travel with the skill.** A `skill-deps.json` next to a `SKILL.md` (or an entry in the configuration, for a source that does not ship one) names the plugin files, other skills, plugins and commands the skill needs. `apply` copies those files to the same path inside your plugin, so `${CLAUDE_PLUGIN_ROOT}/...` still resolves; pulls in a required skill you left off; and reports missing plugins and commands. A missing required file stops `apply` before anything is written. Every `${CLAUDE_PLUGIN_ROOT}` path a skill refers to that no manifest covers is listed. The format: [docs/spec/skill-deps.md](docs/spec/skill-deps.md).
 
 One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz keeps the clones in `~/.skllz/sources/` and writes the plugin folder. Every command prints `--json` on request, so the full-screen view and a future desktop app drive the very same logic as the CLI.
 
@@ -98,13 +98,16 @@ skllz looks for `<name>/SKILL.md` under `skills/`, then `.claude/skills/`, then 
         "ui-review": { "enabled": true },
         "chaff": { "enabled": true, "as": "chaff-js" }
       },
-      "lastScan": { "ui-review": "<content hash>", "chaff": "<content hash>" }
+      "lastScan": { "ui-review": "<content hash>", "chaff": "<content hash>" },
+      "dependencies": {
+        "ui-review": { "version": 1, "files": [{ "path": "docs/ui-design.md" }] }
+      }
     }
   }
 }
 ```
 
-Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and where it is written.
+Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and where it is written. `dependencies` is optional: an entry there replaces the skill's own `skill-deps.json` entirely.
 
 ## Safety
 
@@ -117,7 +120,8 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 ## Limitations
 
 - skllz builds a Claude Code plugin. If you share skills across several agents, `skills` is the better fit.
-- Files a skill reaches through `${CLAUDE_PLUGIN_ROOT}` are reported, not copied yet.
+- Files a skill reaches through `${CLAUDE_PLUGIN_ROOT}` are copied only when a manifest declares them; the others are reported. `skllz deps check` and `skllz deps suggest`, to keep manifests in step with `SKILL.md`, are next.
+- A plugin a skill needs is reported but not checked: skllz cannot read the installed plugins yet.
 - Symbolic links inside a source are not followed when looking for skills.
 - Plugins already installed with `claude plugin install` are not yet usable as sources; add their git repository instead, and disable the installed plugin to avoid loading its skills twice.
 - Loading the written plugin in a Claude Code session has not been verified end to end yet: the automatic loading above is taken from `claude plugin init --help`, and whether `${CLAUDE_PLUGIN_ROOT}` resolves for such a plugin is still open.
@@ -125,7 +129,7 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 ## Roadmap
 
 1. A full-screen tree view (`skllz` with no arguments): sources and skills as a tree with checkboxes, tri-state for sources, new and duplicate skills highlighted.
-2. Dependencies: a small manifest naming the plugin files and other skills a skill needs, resolved on `apply`, so skills keep working when lifted out of their plugin.
+2. `skllz deps check` (for a skill repository's CI) and `skllz deps suggest` (a first `skill-deps.json` from the references found).
 3. Plugins installed with `claude plugin install` as sources.
 4. Local overlays: keep your own edits to an upstream skill across updates.
 5. A desktop app on top of `--json`.

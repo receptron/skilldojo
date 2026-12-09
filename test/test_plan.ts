@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appliedRecord, outputState } from "../src/core/output.ts";
-import { buildPlan, pluginRootReferences, type ScannedSkill } from "../src/core/plan.ts";
+import type { EntryFacts, Facts } from "../src/core/facts.ts";
+import { appliedRecord, appliedSchema, outputState } from "../src/core/output.ts";
+import { buildPlan } from "../src/core/plan.ts";
+import { PLUGIN_ROOT_PREFIX, references } from "../src/core/references.ts";
+import type { ScannedSkill } from "../src/core/scanned.ts";
 import { configWith, source } from "./helpers.ts";
 
 const scanned = (src: string, skill: string, text = ""): ScannedSkill => ({
@@ -10,6 +13,8 @@ const scanned = (src: string, skill: string, text = ""): ScannedSkill => ({
   dir: `skills/${skill}`,
   hash: `h-${skill}`,
   text,
+  pluginRoot: "",
+  manifestText: null,
 });
 
 test("only enabled skills of enabled sources are copied, under their output names", () => {
@@ -18,7 +23,7 @@ test("only enabled skills of enabled sources are copied, under their output name
     b: source({ enabled: false, skills: { z: { enabled: true } } }),
   });
   const plan = buildPlan(config, [scanned("a", "x"), scanned("a", "y"), scanned("b", "z")]);
-  assert.deepEqual(plan.copies, [{ source: "a", skill: "x", dir: "skills/x", hash: "h-x", to: "ax" }]);
+  assert.deepEqual(plan.copies, [{ source: "a", skill: "x", dir: "skills/x", hash: "h-x", to: "ax", pulledBy: [] }]);
   assert.deepEqual(plan.collisions, []);
 });
 
@@ -50,24 +55,210 @@ test("skills that are on but no longer scanned are reported missing", () => {
 test("references to plugin files are reported per copied skill", () => {
   const text =
     'run `node ${CLAUDE_PLUGIN_ROOT}/scripts/a.mjs` and see "${CLAUDE_PLUGIN_ROOT}/docs/b.md" or ${CLAUDE_PLUGIN_ROOT}/scripts/a.mjs';
-  assert.deepEqual(pluginRootReferences(text), [
-    "${CLAUDE_PLUGIN_ROOT}/docs/b.md",
-    "${CLAUDE_PLUGIN_ROOT}/scripts/a.mjs",
-  ]);
-  assert.deepEqual(pluginRootReferences("nothing here"), []);
+  assert.deepEqual(references(text), ["docs/b.md", "scripts/a.mjs"]);
+  assert.deepEqual(references("nothing here"), []);
   const config = configWith({ a: source({ skills: { x: { enabled: true } } }) });
   assert.deepEqual(buildPlan(config, [scanned("a", "x", text)]).references, [
-    { to: "x", paths: pluginRootReferences(text) },
+    { to: "x", paths: references(text).map((path) => `${PLUGIN_ROOT_PREFIX}${path}`) },
   ]);
 });
 
 test("the output state follows the applied record", () => {
   const config = configWith({ a: source({ skills: { x: { enabled: true } } }) });
-  const { copies } = buildPlan(config, [scanned("a", "x")]);
-  const changed = copies.map((copy) => ({ ...copy, hash: "new" }));
-  assert.equal(outputState(null, "p", copies), "not-applied");
-  assert.equal(outputState(appliedRecord("p", copies), "p", copies), "current");
-  assert.equal(outputState(appliedRecord("p", copies), "renamed", copies), "stale");
-  assert.equal(outputState(appliedRecord("p", []), "p", copies), "stale");
-  assert.equal(outputState(appliedRecord("p", copies), "p", changed), "stale");
+  const planned = buildPlan(config, [scanned("a", "x")]);
+  const changed = { ...planned, copies: planned.copies.map((copy) => ({ ...copy, hash: "new" })) };
+  const empty = { copies: [], files: [] };
+  assert.equal(outputState(null, "p", planned), "not-applied");
+  assert.equal(outputState(appliedRecord("p", planned), "p", planned), "current");
+  assert.equal(outputState(appliedRecord("p", planned), "renamed", planned), "stale");
+  assert.equal(outputState(appliedRecord("p", empty), "p", planned), "stale");
+  assert.equal(outputState(appliedRecord("p", planned), "p", changed), "stale");
+});
+
+const withDeps = (src: string, skill: string, manifest: object, text = ""): ScannedSkill => ({
+  ...scanned(src, skill, text),
+  manifestText: JSON.stringify({ version: 1, ...manifest }),
+});
+
+const facts = (entries: Record<string, EntryFacts>, commands: string[] = []): Facts => ({
+  entries: new Map(Object.entries(entries).map(([key, value]) => [key.replaceAll("|", "\0"), value])),
+  commands: new Set(commands),
+});
+
+const present = (...paths: string[]): EntryFacts => ({
+  present: true,
+  files: paths.map((path) => ({ path, hash: `h:${path}` })),
+});
+
+test("declared files are copied at their path, once however many skills declare them", () => {
+  const config = configWith({ a: source({ skills: { x: { enabled: true }, y: { enabled: true } } }) });
+  const plan = buildPlan(
+    config,
+    [
+      withDeps("a", "x", { files: [{ path: "docs/u.md" }, { path: "tools/t/" }] }),
+      withDeps("a", "y", { files: [{ path: "docs/u.md" }] }),
+    ],
+    facts({ "a||docs/u.md": present("docs/u.md"), "a||tools/t/": present("tools/t/a.js", "tools/t/b/c.js") }),
+  );
+  assert.deepEqual(
+    plan.files.map((file) => [file.to, file.from]),
+    [
+      ["docs/u.md", "docs/u.md"],
+      ["tools/t/a.js", "tools/t/a.js"],
+      ["tools/t/b/c.js", "tools/t/b/c.js"],
+    ],
+  );
+  assert.deepEqual([plan.errors, plan.conflicts], [[], []]);
+});
+
+test("files are read under the plugin root and land at the same relative path", () => {
+  const skill = { ...withDeps("m", "fd", { files: [{ path: "docs/a.md" }] }), pluginRoot: "plugins/fd" };
+  const config = configWith({ m: source({ skills: { fd: { enabled: true } } }) });
+  const plan = buildPlan(config, [skill], facts({ "m|plugins/fd|docs/a.md": present("docs/a.md") }));
+  assert.deepEqual(plan.files, [
+    {
+      source: "m",
+      from: "plugins/fd/docs/a.md",
+      to: "docs/a.md",
+      hash: "h:docs/a.md",
+      entry: "docs/a.md",
+      entryFrom: "plugins/fd/docs/a.md",
+    },
+  ]);
+});
+
+test("a missing required file is an error, a missing optional one a warning", () => {
+  const config = configWith({ a: source({ skills: { x: { enabled: true } } }) });
+  const plan = buildPlan(
+    config,
+    [withDeps("a", "x", { files: [{ path: "need.md" }, { path: "nice.md", required: false }] })],
+    facts({ "a||need.md": { present: false } }),
+  );
+  assert.deepEqual(plan.errors, ["a/x needs need.md, which is missing in source a"]);
+  assert.deepEqual(plan.warnings, ["a/x can use nice.md, which is missing in source a; skipped"]);
+  assert.deepEqual(plan.files, []);
+});
+
+test("one path from two sources with different files is a conflict", () => {
+  const config = configWith({
+    a: source({ skills: { x: { enabled: true } } }),
+    b: source({ skills: { y: { enabled: true } } }),
+  });
+  const plan = buildPlan(
+    config,
+    [withDeps("a", "x", { files: [{ path: "docs/g.md" }] }), withDeps("b", "y", { files: [{ path: "Docs/G.md" }] })],
+    facts({ "a||docs/g.md": present("docs/g.md"), "b||Docs/G.md": present("Docs/G.md") }),
+  );
+  assert.deepEqual(plan.conflicts, [{ to: "docs/g.md", from: ["a/docs/g.md", "b/Docs/G.md"] }]);
+});
+
+test("an empty folder entry is a folder in the plan, and conflicts with a file on its path", () => {
+  const config = configWith({
+    a: source({ skills: { x: { enabled: true } } }),
+    b: source({ skills: { y: { enabled: true } } }),
+  });
+  const emptyFolder = withDeps("a", "x", { files: [{ path: "docs/" }] });
+  const alone = buildPlan(config, [emptyFolder], facts({ "a||docs/": { present: true, files: [] } }));
+  assert.deepEqual([alone.folders, alone.conflicts], [[{ source: "a", from: "docs", to: "docs" }], []]);
+  const plan = buildPlan(
+    config,
+    [emptyFolder, withDeps("b", "y", { files: [{ path: "Docs" }] })],
+    facts({ "a||docs/": { present: true, files: [] }, "b||Docs": present("Docs") }),
+  );
+  assert.equal(plan.conflicts.length, 1);
+});
+
+test("skills that differ only in case collide", () => {
+  const config = configWith({
+    a: source({ skills: { review: { enabled: true } } }),
+    b: source({ skills: { Review: { enabled: true } } }),
+  });
+  assert.deepEqual(buildPlan(config, [scanned("a", "review"), scanned("b", "Review")]).collisions, [
+    { to: "review", from: ["a/review", "b/Review"] },
+  ]);
+});
+
+test("plugins are not checked yet; commands are looked up", () => {
+  const config = configWith({ a: source({ skills: { x: { enabled: true } } }) });
+  const plan = buildPlan(
+    config,
+    [
+      withDeps("a", "x", {
+        plugins: [
+          { name: "gate", source: "https://g/gate" },
+          { name: "extra", source: "extra@market", required: false },
+        ],
+        commands: [{ name: "codex" }, { name: "gh" }, { name: "jq", required: false }],
+      }),
+    ],
+    facts({}, ["gh"]),
+  );
+  assert.deepEqual(plan.warnings, [
+    "a/x needs plugin gate (https://g/gate); not checked: skllz cannot read the installed plugins yet",
+    "a/x needs command codex, which is not on the PATH",
+  ]);
+  assert.deepEqual(plan.notes, [
+    "a/x needs plugin extra (extra@market); not checked: skllz cannot read the installed plugins yet",
+    "a/x needs command jq, which is not on the PATH",
+  ]);
+});
+
+test("a renamed skill named by a dependency or read by path is a warning", () => {
+  const config = configWith({
+    a: source({ skills: { x: { enabled: true }, y: { enabled: true, as: "yy" }, z: { enabled: true, as: "zz" } } }),
+  });
+  const plan = buildPlan(config, [
+    withDeps("a", "x", { skills: [{ name: "y" }] }, "read ${CLAUDE_PLUGIN_ROOT}/skills/z/SKILL.md"),
+    scanned("a", "y"),
+    scanned("a", "z"),
+  ]);
+  assert.deepEqual(plan.warnings, [
+    "a/x refers to a/y by name, but it is copied as yy",
+    "a/x refers to a/z by name, but it is copied as zz",
+  ]);
+});
+
+test("references covered by the manifest are not reported", () => {
+  const config = configWith({ a: source({ skills: { x: { enabled: true } } }) });
+  const text = "${CLAUDE_PLUGIN_ROOT}/docs/a.md ${CLAUDE_PLUGIN_ROOT}/docs/b.md ${CLAUDE_PLUGIN_ROOT}/more.md";
+  const plan = buildPlan(
+    config,
+    [withDeps("a", "x", { files: [{ path: "docs/a.md" }], mentions: ["more.md"] }, text)],
+    facts({ "a||docs/a.md": present("docs/a.md") }),
+  );
+  assert.deepEqual(plan.references, [{ to: "x", paths: ["${CLAUDE_PLUGIN_ROOT}/docs/b.md"] }]);
+});
+
+test("the applied record covers declared files and pulled-in skills", () => {
+  const config = configWith({ a: source({ skills: { x: { enabled: true } } }) });
+  const skills = [withDeps("a", "x", { files: [{ path: "d.md" }], skills: [{ name: "y" }] }), scanned("a", "y")];
+  const planned = buildPlan(config, skills, facts({ "a||d.md": present("d.md") }));
+  const record = appliedRecord("p", planned);
+  const fileChanged = buildPlan(
+    config,
+    skills,
+    facts({ "a||d.md": { present: true, files: [{ path: "d.md", hash: "new" }] } }),
+  );
+  const noLongerPulled = buildPlan(config, [scanned("a", "x"), scanned("a", "y")], facts({}));
+  assert.equal(outputState(record, "p", planned), "current");
+  assert.equal(outputState(record, "p", fileChanged), "stale");
+  assert.equal(outputState(record, "p", noLongerPulled), "stale");
+  const onByItself = configWith({ a: source({ skills: { x: { enabled: true }, y: { enabled: true } } }) });
+  const samePulledFiles = buildPlan(onByItself, skills, facts({ "a||d.md": present("d.md") }));
+  assert.deepEqual(
+    samePulledFiles.copies.map((copy) => copy.hash),
+    planned.copies.map((copy) => copy.hash),
+  );
+  assert.equal(outputState(record, "p", samePulledFiles), "stale");
+});
+
+test("a record written before dependencies existed still reads as current", () => {
+  const config = configWith({ a: source({ skills: { x: { enabled: true } } }) });
+  const planned = buildPlan(config, [scanned("a", "x")]);
+  const old = appliedSchema.parse({
+    version: 1,
+    plugin: "p",
+    copies: [{ to: "x", source: "a", skill: "x", hash: "h-x" }],
+  });
+  assert.equal(outputState(old, "p", planned), "current");
 });

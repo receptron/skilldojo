@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -14,11 +14,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
+import { cliIn } from "./cli-harness.ts";
 
-const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const run = promisify(execFile);
 const root = mkdtempSync(path.join(tmpdir(), "skllz-cli-"));
 const home = path.join(root, "home");
 const outDir = path.join(root, "out", "mine");
@@ -34,22 +32,7 @@ const writeSkill = (dir: string, name: string, body = `# ${name}\n`) => {
   writeFileSync(path.join(dir, "skills", name, "SKILL.md"), body);
 };
 
-const skllz = async (...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, SKLLZ_HOME: path.join(home, ".skllz") };
-  try {
-    const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env });
-    return { code: 0, stdout, stderr };
-  } catch (error) {
-    const failed = error instanceof Error && "stdout" in error && "stderr" in error && "code" in error ? error : null;
-    return {
-      code: Number(failed?.code ?? 1),
-      stdout: String(failed?.stdout ?? ""),
-      stderr: String(failed?.stderr ?? ""),
-    };
-  }
-};
-
-const json = async (...args: string[]): Promise<unknown> => JSON.parse((await skllz(...args, "--json")).stdout);
+const { skllz, json } = cliIn(home);
 
 before(() => {
   mkdirSync(upstream, { recursive: true });

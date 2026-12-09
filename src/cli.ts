@@ -57,7 +57,7 @@ const print = (result: CommandOutput, json: boolean): void => {
   if (json) {
     console.log(
       JSON.stringify(
-        { ...((typeof result.data === "object" && result.data) || {}), warnings: result.warnings },
+        { ...((typeof result.data === "object" && result.data) || {}), warnings: result.warnings, notes: result.notes },
         null,
         2,
       ),
@@ -66,6 +66,7 @@ const print = (result: CommandOutput, json: boolean): void => {
   }
   result.lines.forEach((line) => console.log(line));
   result.warnings.forEach((warning) => console.error(`warning: ${warning}`));
+  result.notes.forEach((note) => console.error(`note: ${note}`));
 };
 
 const run = async (parsed: Parsed): Promise<void> => {

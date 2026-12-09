@@ -6,7 +6,7 @@ import { SkllzError, errorMessage } from "../errors.ts";
 
 const SKIPPED_DIRS = new Set([".git", "node_modules"]);
 
-const isMissing = (error: unknown): boolean =>
+export const isMissing = (error: unknown): boolean =>
   error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 
 export const pathExists = async (target: string): Promise<boolean> => {
@@ -67,7 +67,7 @@ export const listFiles = async (root: string): Promise<string[]> => {
   }
 };
 
-const hashFile = (file: string): Promise<string> =>
+export const hashFile = (file: string): Promise<string> =>
   new Promise((resolve, reject) => {
     const hash = createHash("sha256");
     createReadStream(file)
