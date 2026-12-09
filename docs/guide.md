@@ -221,14 +221,21 @@ npx skllz deps check skills/*/
 
 ## Living next to installed plugins
 
-The plugin skllz writes is meant to be loaded **in addition to** whatever you installed through Claude Code or with `skills`. If centaur is also installed as a plugin, the session has both `centaur:ui-review` and `my-skills:ui-review`. For now, switch the installed copy off yourself:
+The plugin skllz writes is meant to be loaded **in addition to** whatever you installed through Claude Code or with `skills`. If centaur is also installed as a plugin, the session has both `centaur:ui-review` and `my-skills:ui-review`.
+
+`skllz plugins` shows what else loads, and which of your skills it shares a name with:
 
 ```console
-$ claude plugin list
-$ claude plugin disable centaur@<marketplace>
+$ skllz plugins
+installed plugins:
+  [x] centaur@centaur  user, 28 skill(s)
+built-in plugins:
+  [x] cc-plugin-easel@builtin
+standalone skills in /home/you/.claude/skills: 12 (3 linked)
+warning: ui-review is also loaded from plugin centaur@centaur; "claude plugin disable centaur@centaur" or "skllz off centaur/ui-review" leaves one
 ```
 
-Showing installed plugins and standalone skills inside `skllz status`, reporting names they share with your plugin, and switching installed plugins off and back on from skllz is tracked in [#6](https://github.com/receptron/skllz/issues/6).
+It asks Claude Code (`claude plugin list --json`), which takes a few seconds, so `status` does not: `status` only warns about names shared with the skill folders in `~/.claude/skills`. skllz never moves or removes anything there. Switching an installed plugin off and back on from skllz is tracked in [#6](https://github.com/receptron/skllz/issues/6); until then, use `claude plugin disable <id>`.
 
 ## Comparison
 

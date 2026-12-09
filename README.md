@@ -71,7 +71,8 @@ One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz 
 | `skllz on\|off <source>[/<skill>] ...` | Switch sources or skills. Only the configuration changes until `apply`. |
 | `skllz update [<source>]` | `git pull` each git source and report `+` appeared, `-` disappeared, `~` changed. |
 | `skllz apply [--dry-run] [--yes]` | Write the plugin. `--dry-run` shows what would be copied; `--yes` hides warnings. |
-| `skllz status` | What is on, and whether the written plugin is up to date with the configuration. |
+| `skllz status` | What is on, and whether the written plugin is up to date with the configuration. Warns when a skill shares its name with a skill folder in `~/.claude/skills`. |
+| `skllz plugins` | What else loads: plugins installed through Claude Code (from `claude plugin list --json`, so it takes a few seconds), built-in plugins, and standalone skills in `~/.claude/skills`; warns for every name one of them shares with your plugin. |
 | `skllz deps check <skill-folder>...` | For skill authors: compare `skill-deps.json` with `SKILL.md`; exits 1 on a reference the manifest does not cover, a declared path or skill that does not exist, or a malformed manifest. Needs no configuration; meant for a skill repository's CI. |
 | `skllz deps suggest <skill-folder> [--dry-run]` | Write a first `skill-deps.json` from the references in `SKILL.md`. Never replaces an existing one; `--dry-run` prints it. |
 
