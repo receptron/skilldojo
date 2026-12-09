@@ -9,7 +9,7 @@ npx skllz on centaur/ui-review centaur/issue-draft   # ...then only the two you 
 npx skllz apply                                      # write ~/.claude/skills/my-skills/
 ```
 
-The next Claude Code session loads exactly those two skills, as the plugin `my-skills@skills-dir`. Requires Node 24 or later and git.
+The next Claude Code session should load exactly those two skills, as the plugin `my-skills@skills-dir` (see [Limitations](#limitations) for what has not been verified yet). Requires Node 24 or later and git.
 
 > Status: early. The CLI below works and is tested on Linux, macOS and Windows. A full-screen tree view is next; see [Roadmap](#roadmap).
 
@@ -54,7 +54,7 @@ skllz keeps **every source whole**, and builds **one plugin of your own** from t
 1. **Sources are cloned whole.** `skllz add <git-url|path>` clones the repository into `~/.skllz/sources/<name>/` (a local folder is read in place). Nothing is picked apart at this stage, so a later step can still see the files a skill depends on.
 2. **One tree, two levels of switches.** `skllz list` shows every source and every skill in it. `skllz off <source>` drops a whole source but remembers your per-skill choices, so `skllz on <source>` brings them back. `skllz on <source>/<skill>` switches one skill.
 3. **Following upstream is visible.** `skllz update` runs `git pull` and reports, per source, which skills **appeared**, **disappeared** or **changed**. A skill that appears upstream starts **off**: an update never silently changes what your sessions load. (Set `"newSkills": "on"` on a source you trust to follow it fully.)
-4. **The output is an ordinary plugin.** `skllz apply` copies the skills that are on into `~/.claude/skills/<name>/` with a `.claude-plugin/plugin.json`. Claude Code loads a plugin in that folder automatically as `<name>@skills-dir`, the same mechanism as `claude plugin init`; nothing has to be installed. Your skills appear as `<name>:<skill>`, one namespace for everything you chose.
+4. **The output is an ordinary plugin.** `skllz apply` copies the skills that are on into `~/.claude/skills/<name>/` with a `.claude-plugin/plugin.json`. `claude plugin init --help` describes this folder as one Claude Code "auto-loads next session as `<name>@skills-dir`"; skllz writes the same layout, so nothing has to be installed. Your skills appear as `<name>:<skill>`, one namespace for everything you chose.
 5. **Conflicts are caught before they load.** Two skills that would end up with the same name stop `apply` and are named, until you turn one off or rename it (`"as"` in the config).
 6. **Dependencies are surfaced.** `apply` lists every `${CLAUDE_PLUGIN_ROOT}` path a copied skill refers to that is not copied with it. Resolving them, so that a skill brings its scripts and docs along, is the next step (see [Roadmap](#roadmap)).
 
@@ -117,7 +117,7 @@ Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and w
 - Files a skill reaches through `${CLAUDE_PLUGIN_ROOT}` are reported, not copied yet.
 - Symbolic links inside a source are not followed when looking for skills.
 - Plugins already installed with `claude plugin install` are not yet usable as sources; add their git repository instead, and disable the installed plugin to avoid loading its skills twice.
-- Whether Claude Code resolves `${CLAUDE_PLUGIN_ROOT}` for plugins in `~/.claude/skills/` has not been verified yet.
+- Loading the written plugin in a Claude Code session has not been verified end to end yet: the automatic loading above is taken from `claude plugin init --help`, and whether `${CLAUDE_PLUGIN_ROOT}` resolves for such a plugin is still open.
 
 ## Roadmap
 

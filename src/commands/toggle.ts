@@ -1,6 +1,7 @@
 import { parseTarget, toggle } from "../core/toggle.ts";
 import { SkllzError } from "../errors.ts";
 import { loadConfig, saveConfig } from "../io/config-store.ts";
+import { withLock } from "../io/lock.ts";
 import { output, type Command } from "./context.ts";
 
 const switchTo =
@@ -22,5 +23,10 @@ const switchTo =
     ]);
   };
 
-export const on = switchTo(true);
-export const off = switchTo(false);
+const locked =
+  (command: Command): Command =>
+  (context, args) =>
+    withLock(context.home, () => command(context, args));
+
+export const on = locked(switchTo(true));
+export const off = locked(switchTo(false));

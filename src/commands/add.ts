@@ -7,6 +7,7 @@ import { NAME_RULE, isValidName } from "../core/names.ts";
 import { ok } from "../core/result.ts";
 import { SkllzError } from "../errors.ts";
 import { loadConfig, saveConfig } from "../io/config-store.ts";
+import { withLock } from "../io/lock.ts";
 import { pathExists } from "../io/files.ts";
 import { gitClone } from "../io/git.ts";
 import { scanSource, type SourceScan } from "../io/scan.ts";
@@ -50,13 +51,15 @@ const scanNew = async (
   name: string,
   fetched: Pick<Source, "kind" | "location">,
 ): Promise<SourceScan> => {
-  const root = sourceRoot(context.home, name, fetched);
-  const scan = await scanSource(root, name, context.options.skillsDir);
+  const scan = await scanSource(sourceRoot(context.home, name, fetched), name, context.options.skillsDir);
   if (Object.keys(scan.dirs).length > 0) return scan;
-  if (fetched.kind === "git") await rm(root, { recursive: true, force: true });
   throw new SkllzError(
     `no skills found in ${fetched.location} (looked for */SKILL.md under skills/, .claude/skills/, the top level, and SKILL.md itself); pass --skills-dir`,
   );
+};
+
+const removeFreshClone = async (context: Context, name: string, fetched: Pick<Source, "kind" | "location">) => {
+  if (fetched.kind === "git") await rm(sourceRoot(context.home, name, fetched), { recursive: true, force: true });
 };
 
 const newSource = (context: Context, fetched: Pick<Source, "kind" | "location">, scan: SourceScan): Source => {
@@ -73,17 +76,34 @@ const newSource = (context: Context, fetched: Pick<Source, "kind" | "location">,
   return recordScan(base, scan.hashes, true);
 };
 
-export const add: Command = async (context, args) => {
+const addFetched = async (
+  context: Context,
+  config: Config,
+  name: string,
+  fetched: Pick<Source, "kind" | "location">,
+) => {
+  try {
+    const source = newSource(context, fetched, await scanNew(context, name, fetched));
+    await saveConfig(context.home, withSource(config, name, source));
+    return source;
+  } catch (error) {
+    await removeFreshClone(context, name, fetched);
+    throw error;
+  }
+};
+
+const addLocked: Command = async (context, args) => {
   const [location] = args;
   if (location === undefined || args.length > 1) throw new SkllzError(USAGE);
   const config = await loadConfig(context.home);
   const name = sourceName(context, location, config);
   const fetched = await fetchSource(context, name, location);
-  const source = newSource(context, fetched, await scanNew(context, name, fetched));
-  await saveConfig(context.home, withSource(config, name, source));
+  const source = await addFetched(context, config, name, fetched);
   const count = Object.keys(source.lastScan).length;
   return output({ name, source }, [
     `added ${name}: ${count} skill(s), all on (${fetched.kind} ${fetched.location})`,
     'run "skllz apply" to write the plugin',
   ]);
 };
+
+export const add: Command = (context, args) => withLock(context.home, () => addLocked(context, args));

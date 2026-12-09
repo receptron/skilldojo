@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -86,7 +86,10 @@ test("update reports a new upstream skill, which starts off", async () => {
   assert.match((await skllz("status")).stdout, /behind the config/);
   assert.equal((await skllz("apply")).code, 0);
   assert.ok(!existsSync(path.join(outDir, "skills", "gamma")));
-  assert.equal(readFileSync(path.join(outDir, "skills", "alpha", "SKILL.md"), "utf8"), "changed\n");
+  assert.equal(
+    readFileSync(path.join(outDir, "skills", "alpha", "SKILL.md"), "utf8").replace(/\r\n/g, "\n"),
+    "changed\n",
+  );
 });
 
 test("--json output is machine-readable", async () => {
@@ -117,6 +120,47 @@ test("apply refuses a folder skllz did not write", async () => {
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /was not written by skllz/);
   writeFileSync(configFile, JSON.stringify(config));
+});
+
+test("an apply killed between its two renames is recovered by the next one", async () => {
+  const previous = path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-previous`);
+  renameSync(outDir, previous);
+  mkdirSync(path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-staging`));
+  const applied = await skllz("apply");
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.match(applied.stderr, /restored .* from an apply that was interrupted/);
+  assert.ok(existsSync(path.join(outDir, "skills", "alpha", "SKILL.md")));
+  assert.ok(!existsSync(previous));
+});
+
+test("a live lock stops a second command; a stale one is taken over", async () => {
+  const lock = path.join(home, ".skllz", "lock");
+  writeFileSync(lock, `${process.pid}\n`);
+  const blocked = await skllz("off", "up");
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.stderr, /another skllz is running/);
+  writeFileSync(lock, "999999999\n");
+  assert.equal((await skllz("on", "up")).code, 0);
+  assert.ok(!existsSync(lock));
+});
+
+test("a failed add leaves no clone behind", async () => {
+  const empty = path.join(root, "empty-repo");
+  mkdirSync(empty);
+  execFileSync("git", ["-c", "init.defaultBranch=main", "init", "--quiet"], { cwd: empty });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "e"], {
+    cwd: empty,
+  });
+  const failed = await skllz("add", pathToFileURL(empty).href, "--name", "empty");
+  assert.equal(failed.code, 1);
+  assert.match(failed.stderr, /no skills found/);
+  assert.ok(!existsSync(path.join(home, ".skllz", "sources", "empty")));
+});
+
+test("--json covers help and version", async () => {
+  assert.deepEqual(Object.keys((await json("--version")) ?? {}), ["version"]);
+  const help = await json("--help");
+  assert.ok(typeof help === "object" && help !== null && "usage" in help && Array.isArray(help.usage));
 });
 
 test("user errors exit 1 with a message, also as JSON", async () => {

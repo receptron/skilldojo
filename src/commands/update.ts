@@ -4,6 +4,7 @@ import { own } from "../core/names.ts";
 import { renderDiff } from "../core/render.ts";
 import { SkllzError } from "../errors.ts";
 import { loadConfig, saveConfig } from "../io/config-store.ts";
+import { withLock } from "../io/lock.ts";
 import { gitPull } from "../io/git.ts";
 import { sourceRoot } from "../io/paths.ts";
 import { scanSource } from "../io/scan.ts";
@@ -28,7 +29,7 @@ const updateOne = async (home: string, name: string, source: Source): Promise<Up
   return { name, source: recordScan(source, scan.hashes, source.newSkills === "on"), diff };
 };
 
-export const update: Command = async (context, args) => {
+const updateLocked: Command = async (context, args) => {
   const config = await loadConfig(context.home);
   const updated = await Promise.all(
     targets(config, args).map(([name, source]) => updateOne(context.home, name, source)),
@@ -40,3 +41,5 @@ export const update: Command = async (context, args) => {
   const lines = updated.flatMap((item) => renderDiff(item.name, item.diff, item.source.newSkills === "on"));
   return output({ updated: updated.map(({ name, diff }) => ({ name, ...diff })) }, lines);
 };
+
+export const update: Command = (context, args) => withLock(context.home, () => updateLocked(context, args));

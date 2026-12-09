@@ -70,8 +70,11 @@ const print = (result: CommandOutput, json: boolean): void => {
 
 const run = async (parsed: Parsed): Promise<void> => {
   const [name, ...args] = parsed.positionals;
-  if (parsed.values.version) return console.log(packageVersion());
-  if (parsed.values.help || name === undefined) return HELP.forEach((line) => console.log(line));
+  const json = parsed.values.json;
+  if (parsed.values.version)
+    return console.log(json ? JSON.stringify({ version: packageVersion() }) : packageVersion());
+  if (parsed.values.help || name === undefined)
+    return console.log(json ? JSON.stringify({ usage: HELP }, null, 2) : HELP.join("\n"));
   const command = COMMANDS[name];
   if (command === undefined) throw new SkllzError(`unknown command "${name}"; run "skllz --help"`);
   print(await command({ home: skllzHome(), options: optionsOf(parsed) }, args), parsed.values.json);

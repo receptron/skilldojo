@@ -40,8 +40,25 @@ const build = async (staging: string, plugin: string, copies: readonly Copy[], r
   await writeJsonAtomic(path.join(staging, MARKER_FILE), appliedRecord(plugin, copies));
 };
 
+const sibling = (outDir: string, role: "staging" | "previous"): string =>
+  path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-${role}`);
+
+const isOurs = async (dir: string): Promise<boolean> => (await readOutputOwner(dir)).kind === "ours";
+
+export const recoverOutput = async (outDir: string): Promise<string[]> => {
+  const previous = sibling(outDir, "previous");
+  await rm(sibling(outDir, "staging"), { recursive: true, force: true });
+  if (!(await isOurs(previous))) return [];
+  if (await pathExists(outDir)) {
+    await rm(previous, { recursive: true, force: true });
+    return [];
+  }
+  await rename(previous, outDir);
+  return [`restored ${outDir} from an apply that was interrupted`];
+};
+
 const swapInto = async (staging: string, outDir: string): Promise<void> => {
-  const previous = path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-previous-${process.pid}`);
+  const previous = sibling(outDir, "previous");
   const existed = await pathExists(outDir);
   if (existed) await rename(outDir, previous);
   try {
@@ -59,7 +76,7 @@ export const writeOutput = async (
   copies: readonly Copy[],
   rootOf: (source: string) => string,
 ): Promise<void> => {
-  const staging = path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-staging-${process.pid}`);
+  const staging = sibling(outDir, "staging");
   try {
     await rm(staging, { recursive: true, force: true });
     await build(staging, plugin, copies, rootOf);
