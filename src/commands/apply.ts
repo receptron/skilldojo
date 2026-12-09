@@ -15,7 +15,7 @@ const blockersOf = (plan: ApplyPlan): string[] => [
   ...(plan.collisions.length === 0
     ? []
     : [
-        `two skills would share a name: ${listed(plan.collisions)}. Turn one off, or rename one with "as" in the config`,
+        `two skills would share a name: ${listed(plan.collisions)}. Turn one off, or give one another name with "skllz rename <source>/<skill> <new-name>"`,
       ]),
   ...(plan.conflicts.length === 0
     ? []

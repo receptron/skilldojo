@@ -10,7 +10,7 @@ export const parseTarget = (text: string): Result<Target> => {
   return ok(skill === undefined ? { source } : { source, skill });
 };
 
-const knownSkill = (source: Source, skill: string): boolean =>
+export const knownSkill = (source: Source, skill: string): boolean =>
   Object.hasOwn(source.lastScan, skill) || Object.hasOwn(source.skills, skill);
 
 const knownSkills = (source: Source): string[] => [
@@ -29,12 +29,17 @@ const switchSkill = (source: Source, skill: string, enabled: boolean): Source =>
   };
 };
 
+export const sourceNamed = (config: Config, name: string): Result<Source> => {
+  const source = own(config.sources, name);
+  return source
+    ? ok(source)
+    : fail(`no source named "${name}" (known: ${Object.keys(config.sources).sort().join(", ") || "none"})`);
+};
+
 export const toggle = (config: Config, target: Target, enabled: boolean): Result<Config> => {
-  const source = own(config.sources, target.source);
-  if (!source)
-    return fail(
-      `no source named "${target.source}" (known: ${Object.keys(config.sources).sort().join(", ") || "none"})`,
-    );
+  const found = sourceNamed(config, target.source);
+  if (!found.ok) return found;
+  const source = found.value;
   if (target.skill === undefined) return ok(withSource(config, target.source, { ...source, enabled }));
   if (!knownSkill(source, target.skill)) return fail(`source "${target.source}" has no skill "${target.skill}"`);
   return ok(withSource(config, target.source, switchSkill(source, target.skill, enabled)));

@@ -2,6 +2,7 @@ export type Options = {
   json: boolean;
   yes: boolean;
   dryRun: boolean;
+  reset: boolean;
   name?: string;
   skillsDir?: string;
   ref?: string;
