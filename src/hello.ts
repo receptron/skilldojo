@@ -1,1 +1,1 @@
-export const greeting = (version: string): string => `sklz ${version} — hello`;
+export const greeting = (version: string): string => `skllz ${version} — hello`;

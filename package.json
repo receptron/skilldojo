@@ -1,15 +1,15 @@
 {
-  "name": "sklz",
+  "name": "skllz",
   "version": "0.0.1",
   "description": "Pick the skills you want from many repositories and plugins, and assemble them into one Claude Code plugin.",
   "license": "MIT",
   "author": "receptron",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/receptron/sklz.git"
+    "url": "git+https://github.com/receptron/skllz.git"
   },
-  "homepage": "https://github.com/receptron/sklz#readme",
-  "bugs": "https://github.com/receptron/sklz/issues",
+  "homepage": "https://github.com/receptron/skllz#readme",
+  "bugs": "https://github.com/receptron/skllz/issues",
   "keywords": [
     "claude-code",
     "skills",
@@ -19,7 +19,7 @@
   ],
   "type": "module",
   "bin": {
-    "sklz": "lib/cli.js"
+    "skllz": "lib/cli.js"
   },
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
