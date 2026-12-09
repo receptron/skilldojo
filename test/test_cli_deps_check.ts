@@ -100,6 +100,55 @@ test("each declared path is checked on its own", async () => {
   );
 });
 
+const gitRepo = (name: string, files: Record<string, string>): string => {
+  const dir = path.join(root, name);
+  Object.entries(files).forEach(([relative, body]) => {
+    mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
+    writeFileSync(path.join(dir, relative), body);
+  });
+  execFileSync("git", ["init", "--quiet"], { cwd: dir });
+  return dir;
+};
+
+test("a skill at the root of its repository is checked against that root", async () => {
+  const single = gitRepo("single", {
+    "SKILL.md": "Read ${CLAUDE_PLUGIN_ROOT}/docs/a.md\n",
+    "skill-deps.json": deps({ files: [{ path: "docs/a.md" }] }),
+    "docs/a.md": "a\n",
+  });
+  const checked = await skllz("deps", "check", single);
+  assert.equal(checked.code, 0, checked.stdout);
+});
+
+test("in a marketplace, paths are read from the plugin's own root", async () => {
+  const market = gitRepo("market", {
+    "docs/a.md": "the repository's, not the plugin's\n",
+    "plugins/fd/.claude-plugin/plugin.json": "{}",
+    "plugins/fd/skills/fd/SKILL.md": "Read ${CLAUDE_PLUGIN_ROOT}/docs/a.md and ${CLAUDE_PLUGIN_ROOT}/docs/b.md\n",
+    "plugins/fd/skills/fd/skill-deps.json": deps({ files: [{ path: "docs/a.md" }, { path: "docs/b.md" }] }),
+    "plugins/fd/docs/b.md": "b\n",
+  });
+  const checked = await skllz("deps", "check", path.join(market, "plugins", "fd", "skills", "fd"));
+  assert.equal(checked.code, 1);
+  assert.deepEqual(
+    checked.stdout.split("\n").filter((line) => line.includes("error:")),
+    ["  error: files entry docs/a.md does not exist in the source"],
+  );
+});
+
+test("a skill folder reached through a symbolic link is checked where it really is", async (t) => {
+  const link = path.join(root, "linked-skill");
+  try {
+    symlinkSync(skill("godmode"), link, "dir");
+  } catch {
+    t.skip("symbolic links are not available here");
+    return;
+  }
+  const checked = await skllz("deps", "check", link);
+  assert.equal(checked.code, 0, checked.stderr);
+  assert.match(checked.stdout, /linked-skill: ok/);
+});
+
 test("a folder without SKILL.md, outside git, or no folder at all is refused", async () => {
   assert.match((await skllz("deps", "check", path.join(repo, "docs"))).stderr, /has no SKILL\.md/);
   const loose = path.join(root, "loose");
