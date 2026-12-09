@@ -11,6 +11,8 @@ npx skllz apply                                      # write ~/.claude/skills/my
 
 The next Claude Code session should load exactly those two skills, as the plugin `my-skills@skills-dir` (see [Limitations](#limitations) for what has not been verified yet). Requires Node 24 or later and git.
 
+For a walkthrough with real repositories, and a comparison with Claude Code plugins and Vercel's `skills`, read the [guide](docs/guide.md).
+
 > Status: early. The CLI below works and is tested on Linux, macOS and Windows. A full-screen tree view is next; see [Roadmap](#roadmap).
 
 ## Why this exists
