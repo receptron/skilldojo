@@ -201,12 +201,17 @@ A source you trust to follow fully can take new skills as on: set `"newSkills": 
 
 Some skills are not only a `SKILL.md`. centaur's `ui-review` reads `${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md`, a file that lives in the plugin, outside the skill's folder. Lifted out alone, the skill would point at a file that is not there.
 
-skllz does not hide this. Every such reference is listed by `apply --dry-run` and `apply` (unless `--yes` hides warnings), and summarised by `status`. Today you have two choices for such a skill:
+A skill can say what it needs in a `skill-deps.json` next to its `SKILL.md` ([format](spec/skill-deps.md)). When the source does not ship one, write the same thing into your configuration, under the source:
 
-- keep using it from its plugin installed through Claude Code, and leave it off in skllz; or
-- use it from skllz knowing which file it will miss.
+```json
+"dependencies": {
+  "ui-review": { "version": 1, "files": [{ "path": "docs/ui-design.md" }] }
+}
+```
 
-Copying those files along (a small manifest of what each skill needs, resolved on `apply`) is the next piece of work.
+`apply` then copies `docs/ui-design.md` to the same path inside your plugin, so `${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md` resolves again. A folder entry ends in `/` and brings everything under it. A skill named under `skills` is pulled in even if you left it off, and `list` marks it `[+]`. A required file that is missing stops `apply` before anything is written.
+
+References that no manifest covers are still listed by `apply --dry-run` and `apply` (unless `--yes` hides warnings), and summarised by `status`.
 
 ## Living next to installed plugins
 
@@ -230,7 +235,7 @@ Showing installed plugins and standalone skills inside `skllz status`, reporting
 | Namespace | `<plugin>:<skill>` per plugin | flat, next to your own skills | one: `<your-plugin>:<skill>` |
 | Same name from two sources | both load, under two plugin names | the second install overwrites the first; `--rename` | `apply` stops and names both; `as` renames |
 | New skill upstream | loads on the next plugin update | `update --discover` installs it | reported, starts off |
-| Files outside the skill folder | travel with the plugin | not installed | reported; copying them is next |
+| Files outside the skill folder | travel with the plugin | not installed | copied when a manifest declares them; the rest reported |
 | Hooks, agents, MCP, commands | yes | no | no |
 | Agents supported | Claude Code | Claude Code, Codex, Cursor, Gemini CLI and many more | Claude Code |
 | Where it writes | `~/.claude/plugins/` | `.agents/skills/` plus links in each agent's folder | `~/.claude/skills/<your-plugin>/` |
