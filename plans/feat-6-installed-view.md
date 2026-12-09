@@ -2,9 +2,13 @@
 
 Issue #6 in two PRs (decided with the user): this one is read-only; `skllz plugin off/on/restore` follows.
 
-## What `status` adds
+## Where it shows
 
-- **Installed plugins**, from `claude plugin list --json` (Claude Code resolves user / project / local scope itself, so skllz does not re-implement it). One line each: on/off, id, scope, skill count. Built-in plugins (no install folder) are listed under their own heading with on/off only. If `claude` is missing or fails, `status` says so in a warning and goes on.
+`claude plugin list --json` takes several seconds per call on a real machine, which would make every `status` slow. Decided with the user: a new command **`skllz plugins`** shows everything below and calls `claude`; plain **`status`** stays fast, does not call `claude`, and only warns about names shared with standalone skills and skills-dir plugins (a folder scan). Part 2's switches can live under the same command (`skllz plugins off|on|restore`).
+
+## What `skllz plugins` shows
+
+- **Installed plugins**, from `claude plugin list --json` (Claude Code resolves user / project / local scope itself, so skllz does not re-implement it). One line each: on/off, id, scope, skill count. Built-in plugins (no install folder) are listed under their own heading with on/off only. If `claude` is missing or fails, `plugins` says so in a warning and goes on.
 - **Standalone skills** in `<claude config>/skills/` (`CLAUDE_CONFIG_DIR`, else `~/.claude`): a count in the text output, every one with its origin in `--json`. Origin is only what is certain: a symbolic link and its target, or a plain folder. skllz's own output and its working folders are skipped. A folder there holding `.claude-plugin/plugin.json` is a skills-dir plugin and its skills are counted as that plugin's.
 - **Shared names**: a skill skllz will write whose name also loads from an enabled installed plugin, another skills-dir plugin, or a standalone folder is a warning naming both and the command that removes one (`claude plugin disable <id>`, or `skllz off <source>/<skill>`). Names compare like output paths (NFC, lowercase). Disabled plugins do not load, so they never clash.
 
@@ -19,7 +23,7 @@ Issue #6 in two PRs (decided with the user): this one is read-only; `skllz plugi
 
 - Pure: parse (good, missing fields, extra fields, not JSON); shared names in every direction, disabled plugins ignored, case/NFC, built-ins skipped.
 - io: a fake config folder with a plain skill, a linked skill, a skills-dir plugin, skllz's own output and its working folders.
-- CLI: `status` with a fake `claude` on PATH (skipped on Windows), and with no `claude` at all.
+- CLI: `plugins` with a fake `claude` on PATH (skipped on Windows), and with no `claude` at all; `status` warns about a standalone skill of the same name without calling `claude`.
 
 ## Not in this PR
 
