@@ -36,8 +36,9 @@ const RESTART_NOTE = "a running Claude Code session picks this up when it restar
 type Ran = { record: Switched; lines: string[]; failures: string[]; switched: boolean };
 
 const describe = (step: Step, dryRun: boolean): string => {
-  if (step.kind === "skip") return `${step.id}: ${step.reason}, left as it is`;
-  if (step.kind === "forget") return `${step.id}: ${step.reason}, ${dryRun ? "would drop" : "dropped"} from the record`;
+  if (step.kind === "skip") return `${step.id} (${step.scope}): ${step.reason}, left as it is`;
+  if (step.kind === "forget")
+    return `${step.id} (${step.scope}): ${step.reason}, ${dryRun ? "would drop" : "dropped"} from the record`;
   if (dryRun) return `would run: claude ${switchArgs(step).join(" ")}`;
   return `${step.kind === "disable" ? "switched off" : "switched on"}: ${step.id} (${step.scope})`;
 };

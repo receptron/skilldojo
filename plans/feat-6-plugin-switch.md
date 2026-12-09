@@ -4,9 +4,9 @@ Decided with the user: the commands live under `skllz plugins`, and `restore` lo
 
 ## Commands
 
-- `skllz plugins off <id>...` — for each id that is installed and on, `claude plugin disable <id> --scope <scope>` (the scope `claude plugin list` reports), and record it. An id that is already off is left alone and **not** recorded: skllz did not switch it off, so `restore` must not switch it on.
-- `skllz plugins on <id>...` — `claude plugin enable <id> --scope <scope>` for an installed plugin that is off, and drop it from the record.
-- `skllz plugins restore` — reads the current state, then for each recorded plugin: still installed and off → enable; already on → drop from the record, and say so; no longer installed → drop, and say so.
+- `skllz plugins off <id>...` — `claude plugin list` has one entry per installation, so one id can be installed in several scopes. For each installation that is on, `claude plugin disable --scope <scope> <id>`, and record `{id, scope}`. Any installation in a scope other than user / project / local refuses the id. An id that is already off is left alone and **not** recorded: skllz did not switch it off, so `restore` must not switch it on.
+- `skllz plugins on <id>...` — `claude plugin enable --scope <scope> <id>` for each installation that is off, and drop it from the record.
+- `skllz plugins restore` — reads the current state, then for each recorded `{id, scope}` (matched on both): still installed and off → enable; already on → drop from the record, and say so; no longer installed → drop, and say so.
 - `--dry-run` prints what would run and changes nothing. Claude Code applies the change from the next session.
 
 ## Record

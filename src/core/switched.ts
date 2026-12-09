@@ -24,44 +24,49 @@ export const parseSwitched = (value: unknown): Result<Switched> => {
   return parsed.success ? ok(parsed.data) : fail(describeIssues(parsed.error));
 };
 
+const samePlace = (a: SwitchedPlugin, b: SwitchedPlugin): boolean => a.id === b.id && a.scope === b.scope;
+
 export const withPlugin = (record: Switched, plugin: SwitchedPlugin): Switched => ({
   version: 1,
-  plugins: [...record.plugins.filter((item) => item.id !== plugin.id), plugin],
+  plugins: [...record.plugins.filter((item) => !samePlace(item, plugin)), plugin],
 });
 
-export const withoutPlugin = (record: Switched, id: string): Switched => ({
+export const withoutPlugin = (record: Switched, plugin: SwitchedPlugin): Switched => ({
   version: 1,
-  plugins: record.plugins.filter((item) => item.id !== id),
+  plugins: record.plugins.filter((item) => !samePlace(item, plugin)),
 });
 
 export type Step =
   | { kind: "disable" | "enable"; id: string; scope: string }
-  | { kind: "forget"; id: string; reason: string }
-  | { kind: "skip"; id: string; reason: string };
+  | { kind: "forget"; id: string; scope: string; reason: string }
+  | { kind: "skip"; id: string; scope: string; reason: string };
 
 export type Steps = { steps: Step[]; errors: string[] };
 
-export type SwitchStep = Extract<Step, { scope: string }>;
+export type SwitchStep = Extract<Step, { kind: "disable" | "enable" }>;
 
 export const isSwitch = (step: Step): step is SwitchStep => step.kind === "disable" || step.kind === "enable";
 
-const NONE: Steps = { steps: [], errors: [] };
-
-const lookup = (id: string, listed: readonly InstalledPlugin[]): Result<InstalledPlugin> => {
+const lookup = (id: string, listed: readonly InstalledPlugin[]): Result<InstalledPlugin[]> => {
   if (!isPluginId(id)) return fail(`"${id}" is not a plugin id (<name>@<marketplace>)`);
-  const found = listed.find((plugin) => plugin.id === id);
-  if (found === undefined) return fail(`${id} is not installed`);
-  return isScope(found.scope) ? ok(found) : fail(`${id} has scope "${found.scope}", which skllz does not switch`);
+  const found = listed.filter((plugin) => plugin.id === id);
+  if (found.length === 0) return fail(`${id} is not installed`);
+  const odd = found.find((plugin) => !isScope(plugin.scope));
+  return odd === undefined ? ok(found) : fail(`${id} has scope "${odd.scope}", which skllz does not switch`);
 };
 
-const stepFor = (id: string, listed: readonly InstalledPlugin[], kind: "disable" | "enable"): Steps => {
+const stepIn = (plugin: InstalledPlugin, kind: "disable" | "enable"): Step => {
+  const place = { id: plugin.id, scope: plugin.scope };
+  if (kind === "disable" && !plugin.enabled) return { kind: "skip", ...place, reason: "already off" };
+  if (kind === "enable" && plugin.enabled) return { kind: "forget", ...place, reason: "already on" };
+  return { kind, ...place };
+};
+
+const stepsFor = (id: string, listed: readonly InstalledPlugin[], kind: "disable" | "enable"): Steps => {
   const found = lookup(id, listed);
-  if (!found.ok) return { steps: [], errors: [found.error] };
-  if (kind === "disable" && !found.value.enabled)
-    return { ...NONE, steps: [{ kind: "skip", id, reason: "already off" }] };
-  if (kind === "enable" && found.value.enabled)
-    return { ...NONE, steps: [{ kind: "forget", id, reason: "already on" }] };
-  return { ...NONE, steps: [{ kind, id, scope: found.value.scope }] };
+  return found.ok
+    ? { steps: found.value.map((plugin) => stepIn(plugin, kind)), errors: [] }
+    : { steps: [], errors: [found.error] };
 };
 
 const combine = (all: readonly Steps[]): Steps => ({
@@ -73,13 +78,13 @@ export const switchSteps = (
   ids: readonly string[],
   listed: readonly InstalledPlugin[],
   kind: "disable" | "enable",
-): Steps => combine([...new Set(ids)].map((id) => stepFor(id, listed, kind)));
+): Steps => combine([...new Set(ids)].map((id) => stepsFor(id, listed, kind)));
 
 const restoreStep = (plugin: SwitchedPlugin, listed: readonly InstalledPlugin[]): Step => {
-  const found = listed.find((item) => item.id === plugin.id);
-  if (found === undefined) return { kind: "forget", id: plugin.id, reason: "no longer installed" };
-  if (found.enabled) return { kind: "forget", id: plugin.id, reason: "already on" };
-  return { kind: "enable", id: plugin.id, scope: isScope(found.scope) ? found.scope : plugin.scope };
+  const found = listed.find((item) => samePlace(item, plugin));
+  if (found === undefined) return { kind: "forget", ...plugin, reason: `no longer installed in scope ${plugin.scope}` };
+  if (found.enabled) return { kind: "forget", ...plugin, reason: "already on" };
+  return { kind: "enable", ...plugin };
 };
 
 export const restoreSteps = (record: Switched, listed: readonly InstalledPlugin[]): Steps => ({
@@ -89,6 +94,7 @@ export const restoreSteps = (record: Switched, listed: readonly InstalledPlugin[
 
 export const recordAfter = (record: Switched, step: Step): Switched => {
   if (step.kind === "disable") return withPlugin(record, { id: step.id, scope: step.scope });
-  if (step.kind === "enable" || step.kind === "forget") return withoutPlugin(record, step.id);
+  if (step.kind === "enable" || step.kind === "forget")
+    return withoutPlugin(record, { id: step.id, scope: step.scope });
   return record;
 };

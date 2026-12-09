@@ -248,7 +248,7 @@ switched on: centaur@centaur (user)
 note: a running Claude Code session picks this up when it restarts
 ```
 
-`off` and `on` run `claude plugin disable` / `enable` in the plugin's own scope. skllz remembers what **it** switched off, in `~/.skllz/plugins-off.json`; a plugin that was already off is left alone and not remembered, so `restore` never switches on something you had switched off yourself. `restore` looks at the current state first: a plugin you already switched back on, or uninstalled, is dropped from the record and named. An id that is not installed, or does not look like `<name>@<marketplace>`, stops the whole command before anything runs. `--dry-run` prints the `claude` commands instead.
+`off` and `on` run `claude plugin disable` / `enable` in each scope the plugin is installed in (`user`, `project` or `local`; a plugin also installed in any other scope is refused). skllz remembers what **it** switched off, per scope, in `~/.skllz/plugins-off.json`; a plugin that was already off is left alone and not remembered, so `restore` never switches on something you had switched off yourself. `restore` looks at the current state first: a plugin you already switched back on, or that is no longer installed in that scope, is dropped from the record and named. An id that is not installed, or does not look like `<name>@<marketplace>`, stops the whole command before anything runs. `--dry-run` prints the `claude` commands instead.
 
 ## Comparison
 

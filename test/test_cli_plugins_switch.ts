@@ -20,8 +20,11 @@ fs.appendFileSync(calls, JSON.stringify(args) + "\\n");
 const plugins = JSON.parse(fs.readFileSync(state, "utf8"));
 if (args.join(" ") === "plugin list --json") { process.stdout.write(JSON.stringify(plugins)); process.exit(0); }
 const [, kind, flag, scope, id] = args;
-const found = plugins.find((p) => p.id === id);
-if (!["disable", "enable"].includes(kind) || flag !== "--scope" || !found || found.scope !== scope) process.exit(9);
+const recordFile = process.env.FAKE_RECORD;
+const seen = recordFile && fs.existsSync(recordFile) ? JSON.parse(fs.readFileSync(recordFile, "utf8")).plugins : [];
+fs.appendFileSync(calls + ".record", JSON.stringify(seen) + "\\n");
+const found = plugins.find((p) => p.id === id && p.scope === scope);
+if (!["disable", "enable"].includes(kind) || flag !== "--scope" || !found) process.exit(9);
 if (id === process.env.FAKE_FAIL) { process.stderr.write("simulated failure"); process.exit(1); }
 found.enabled = kind === "enable";
 fs.writeFileSync(state, JSON.stringify(plugins));
@@ -58,12 +61,18 @@ const switchCalls = (): string[] =>
 const recorded = (): unknown => (existsSync(record) ? JSON.parse(readFileSync(record, "utf8")).plugins : null);
 
 const skllzWith = (extra: NodeJS.ProcessEnv = {}) =>
-  cliIn(home, { PATH: bin, FAKE_STATE: state, FAKE_CALLS: calls, ...extra }).skllz;
+  cliIn(home, { PATH: bin, FAKE_STATE: state, FAKE_CALLS: calls, FAKE_RECORD: record, ...extra }).skllz;
+const recordAtEachSwitch = (): unknown[] =>
+  readFileSync(`${calls}.record`, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
 
 writeFake();
 beforeEach(() => {
   rmSync(home, { recursive: true, force: true });
   rmSync(calls, { force: true });
+  rmSync(`${calls}.record`, { force: true });
   setPlugins([
     { id: "centaur@m", enabled: true, scope: "user" },
     { id: "helper@m", enabled: true, scope: "project" },
@@ -77,7 +86,7 @@ test("off, then restore: only what skllz switched off comes back", async () => {
   const off = await skllz("plugins", "off", "centaur@m", "helper@m", "quiet@m");
   assert.equal(off.code, 0, off.stderr);
   assert.deepEqual(switchCalls(), ["plugin disable --scope user centaur@m", "plugin disable --scope project helper@m"]);
-  assert.match(off.stdout, /quiet@m: already off, left as it is/);
+  assert.match(off.stdout, /quiet@m \(user\): already off, left as it is/);
   assert.match(off.stderr, /picks this up when it restarts/);
   assert.deepEqual(recorded(), [
     { id: "centaur@m", scope: "user" },
@@ -99,8 +108,8 @@ test("restore drops what was switched back by hand or uninstalled, and says so",
   const restored = await skllz("plugins", "restore");
   assert.equal(restored.code, 0, restored.stderr);
   assert.deepEqual(switchCalls(), []);
-  assert.match(restored.stdout, /centaur@m: already on, dropped from the record/);
-  assert.match(restored.stdout, /helper@m: no longer installed, dropped from the record/);
+  assert.match(restored.stdout, /centaur@m \(user\): already on, dropped from the record/);
+  assert.match(restored.stdout, /helper@m \(project\): no longer installed in scope project, dropped from the record/);
   assert.deepEqual(recorded(), []);
 });
 
@@ -159,4 +168,32 @@ test("a damaged record is refused, not overwritten", async () => {
   assert.match(restored.stderr, /plugins-off\.json/);
   assert.deepEqual(switchCalls(), []);
   assert.match(readFileSync(record, "utf8"), /a b/);
+});
+
+test("the record is saved after each switch, before the next one runs", async () => {
+  assert.equal((await skllzWith()("plugins", "off", "centaur@m", "helper@m")).code, 0);
+  assert.deepEqual(recordAtEachSwitch(), [[], [{ id: "centaur@m", scope: "user" }]]);
+});
+
+test("a plugin installed in two scopes is switched off and back in both", async () => {
+  setPlugins([
+    { id: "centaur@m", enabled: true, scope: "user" },
+    { id: "centaur@m", enabled: true, scope: "project" },
+  ]);
+  const skllz = skllzWith();
+  assert.equal((await skllz("plugins", "off", "centaur@m")).code, 0);
+  assert.deepEqual(switchCalls(), [
+    "plugin disable --scope user centaur@m",
+    "plugin disable --scope project centaur@m",
+  ]);
+  assert.deepEqual(recorded(), [
+    { id: "centaur@m", scope: "user" },
+    { id: "centaur@m", scope: "project" },
+  ]);
+  assert.equal((await skllz("plugins", "restore")).code, 0);
+  assert.deepEqual(switchCalls().slice(2), [
+    "plugin enable --scope user centaur@m",
+    "plugin enable --scope project centaur@m",
+  ]);
+  assert.deepEqual(recorded(), []);
 });

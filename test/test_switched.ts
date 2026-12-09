@@ -33,7 +33,7 @@ test("off switches off what is on, leaves what is already off, refuses what it c
   assert.deepEqual(switchSteps(["on@m", "off@m", "on@m"], listed, "disable"), {
     steps: [
       { kind: "disable", id: "on@m", scope: "user" },
-      { kind: "skip", id: "off@m", reason: "already off" },
+      { kind: "skip", id: "off@m", scope: "project", reason: "already off" },
     ],
     errors: [],
   });
@@ -48,32 +48,67 @@ test("off switches off what is on, leaves what is already off, refuses what it c
 test("on switches on what is off, in its own scope, and drops what is already on", () => {
   assert.deepEqual(switchSteps(["off@m", "on@m"], listed, "enable").steps, [
     { kind: "enable", id: "off@m", scope: "project" },
-    { kind: "forget", id: "on@m", reason: "already on" },
+    { kind: "forget", id: "on@m", scope: "user", reason: "already on" },
   ]);
 });
 
-test("restore: still off is switched on; already on or gone is dropped", () => {
-  assert.deepEqual(restoreSteps(recorded("off@m", "on@m", "gone@m"), listed).steps, [
-    { kind: "enable", id: "off@m", scope: "project" },
-    { kind: "forget", id: "on@m", reason: "already on" },
-    { kind: "forget", id: "gone@m", reason: "no longer installed" },
+test("a plugin installed in several scopes is switched in each of them", () => {
+  const three = [
+    installed("two@m", true, "user"),
+    installed("two@m", false, "project"),
+    installed("two@m", true, "local"),
+  ];
+  assert.deepEqual(switchSteps(["two@m"], three, "disable").steps, [
+    { kind: "disable", id: "two@m", scope: "user" },
+    { kind: "skip", id: "two@m", scope: "project", reason: "already off" },
+    { kind: "disable", id: "two@m", scope: "local" },
+  ]);
+  assert.deepEqual(switchSteps(["two@m"], [...three, installed("two@m", true, "managed")], "disable"), {
+    steps: [],
+    errors: ['two@m has scope "managed", which skllz does not switch'],
+  });
+  const record: Switched = {
+    version: 1,
+    plugins: [
+      { id: "two@m", scope: "user" },
+      { id: "two@m", scope: "local" },
+    ],
+  };
+  const now = [installed("two@m", false, "user"), installed("two@m", true, "local")];
+  assert.deepEqual(restoreSteps(record, now).steps, [
+    { kind: "enable", id: "two@m", scope: "user" },
+    { kind: "forget", id: "two@m", scope: "local", reason: "already on" },
+  ]);
+});
+
+test("restore: still off in the recorded scope is switched on; already on or gone is dropped", () => {
+  assert.deepEqual(restoreSteps(recorded("off@m", "on@m", "gone@m"), [...listed, installed("off@m", false)]).steps, [
+    { kind: "enable", id: "off@m", scope: "user" },
+    { kind: "forget", id: "on@m", scope: "user", reason: "already on" },
+    { kind: "forget", id: "gone@m", scope: "user", reason: "no longer installed in scope user" },
   ]);
   assert.deepEqual(restoreSteps(emptySwitched(), listed), { steps: [], errors: [] });
   assert.deepEqual(restoreSteps(recorded("odd@m"), [installed("odd@m", false, "managed")]).steps, [
-    { kind: "enable", id: "odd@m", scope: "user" },
+    { kind: "forget", id: "odd@m", scope: "user", reason: "no longer installed in scope user" },
   ]);
 });
 
-test("the record follows each step", () => {
+test("the record follows each step, per id and scope", () => {
   const off = recordAfter(emptySwitched(), { kind: "disable", id: "a@m", scope: "local" });
   assert.deepEqual(off, { version: 1, plugins: [{ id: "a@m", scope: "local" }] });
+  assert.deepEqual(recordAfter(off, { kind: "disable", id: "a@m", scope: "local" }), off);
+  assert.deepEqual(recordAfter(off, { kind: "skip", id: "a@m", scope: "local", reason: "already off" }), off);
+  assert.deepEqual(recordAfter(off, { kind: "enable", id: "a@m", scope: "local" }), emptySwitched());
+  assert.deepEqual(recordAfter(off, { kind: "enable", id: "a@m", scope: "user" }), off);
+  assert.deepEqual(
+    recordAfter(off, { kind: "forget", id: "a@m", scope: "local", reason: "already on" }),
+    emptySwitched(),
+  );
+  assert.deepEqual(recordAfter(off, { kind: "forget", id: "b@m", scope: "local", reason: "already on" }), off);
   assert.deepEqual(recordAfter(off, { kind: "disable", id: "a@m", scope: "user" }).plugins, [
+    { id: "a@m", scope: "local" },
     { id: "a@m", scope: "user" },
   ]);
-  assert.deepEqual(recordAfter(off, { kind: "skip", id: "a@m", reason: "already off" }), off);
-  assert.deepEqual(recordAfter(off, { kind: "enable", id: "a@m", scope: "local" }), emptySwitched());
-  assert.deepEqual(recordAfter(off, { kind: "forget", id: "a@m", reason: "already on" }), emptySwitched());
-  assert.deepEqual(recordAfter(off, { kind: "forget", id: "b@m", reason: "already on" }), off);
 });
 
 test("the record file: strict, ids and scopes checked", () => {
