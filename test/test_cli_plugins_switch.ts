@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { cliIn } from "./cli-harness.ts";
+import { writeFakeClaude } from "./fake-claude.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "skllz-switch-"));
 const home = path.join(root, "home");
@@ -11,40 +12,6 @@ const bin = path.join(root, "bin");
 const state = path.join(root, "state.json");
 const calls = path.join(root, "calls.log");
 const record = path.join(home, ".skllz", "plugins-off.json");
-
-const FAKE = `
-const fs = require("node:fs");
-const [state, calls] = [process.env.FAKE_STATE, process.env.FAKE_CALLS];
-const args = process.argv.slice(2);
-fs.appendFileSync(calls, JSON.stringify(args) + "\\n");
-const plugins = JSON.parse(fs.readFileSync(state, "utf8"));
-const breakRecord = () => { fs.rmSync(process.env.FAKE_RECORD); fs.mkdirSync(process.env.FAKE_RECORD); fs.writeFileSync(process.env.FAKE_RECORD + "/x", ""); };
-if (args.join(" ") === "plugin list --json" && process.env.FAKE_BREAK_ON_LIST) breakRecord();
-if (args.join(" ") === "plugin list --json" && process.env.FAKE_GARBAGE) { process.stdout.write("Loading…"); process.exit(0); }
-if (args.join(" ") === "plugin list --json") { process.stdout.write(JSON.stringify(plugins)); process.exit(0); }
-const [, kind, flag, scope, id] = args;
-const recordFile = process.env.FAKE_RECORD;
-const seen = recordFile && fs.existsSync(recordFile) ? JSON.parse(fs.readFileSync(recordFile, "utf8")).plugins : [];
-fs.appendFileSync(calls + ".record", JSON.stringify(seen) + "\\n");
-if (process.env.FAKE_BREAK_RECORD) breakRecord();
-const found = plugins.find((p) => p.id === id && p.scope === scope);
-if (!["disable", "enable"].includes(kind) || flag !== "--scope" || !found) process.exit(9);
-if (id === process.env.FAKE_FAIL) { process.stderr.write("simulated failure"); process.exit(1); }
-found.enabled = kind === "enable";
-fs.writeFileSync(state, JSON.stringify(plugins));
-`;
-
-const writeFake = () => {
-  mkdirSync(bin, { recursive: true });
-  const script = path.join(bin, "fake-claude.cjs");
-  writeFileSync(script, FAKE);
-  if (process.platform === "win32") {
-    writeFileSync(path.join(bin, "claude.cmd"), `@"${process.execPath}" "${script}" %*\r\n`);
-    return;
-  }
-  writeFileSync(path.join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
-  chmodSync(path.join(bin, "claude"), 0o755);
-};
 
 type Fake = { id: string; enabled: boolean; scope: string };
 const setPlugins = (plugins: Fake[]) =>
@@ -72,7 +39,7 @@ const recordAtEachSwitch = (): unknown[] =>
     .split("\n")
     .map((line) => JSON.parse(line));
 
-writeFake();
+writeFakeClaude(bin);
 beforeEach(() => {
   rmSync(home, { recursive: true, force: true });
   rmSync(calls, { force: true });

@@ -1,5 +1,4 @@
 import { lstat, readdir, readlink } from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
 import { SKILL_FILE } from "../core/discover.ts";
 import type { InstalledPlugin } from "../core/installed.ts";
@@ -8,13 +7,13 @@ import { isValidName } from "../core/names.ts";
 import { listInstalledPlugins } from "./claude.ts";
 import { errorMessage } from "../errors.ts";
 import { pathExists } from "./files.ts";
+import { claudeDir } from "./paths.ts";
 import { readOwner } from "./owned.ts";
 
 const PLUGIN_MANIFEST = path.join(".claude-plugin", "plugin.json");
 const SKLLZ_WORKING = /^\..+\.skllz-(staging|previous)$/;
 
-export const claudeSkillsRoot = (env: NodeJS.ProcessEnv = process.env): string =>
-  path.join(env.CLAUDE_CONFIG_DIR ? path.resolve(env.CLAUDE_CONFIG_DIR) : path.join(homedir(), ".claude"), "skills");
+export const claudeSkillsRoot = (env: NodeJS.ProcessEnv = process.env): string => path.join(claudeDir(env), "skills");
 
 const folderNames = async (dir: string): Promise<string[]> => {
   try {

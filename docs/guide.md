@@ -8,6 +8,7 @@ This guide builds one plugin out of four real sources, shows every command's act
 - [Following upstream](#following-upstream)
 - [Skills that need files from their plugin](#skills-that-need-files-from-their-plugin)
 - [Living next to installed plugins](#living-next-to-installed-plugins)
+- [Moving over from installed plugins and from `skills`](#moving-over-from-installed-plugins-and-from-skills)
 - [Comparison](#comparison)
 - [Undoing everything](#undoing-everything)
 
@@ -243,6 +244,57 @@ note: a running Claude Code session picks this up when it restarts
 ```
 
 `off` and `on` run `claude plugin disable` / `enable` in each scope the plugin is installed in (`user`, `project` or `local`; a plugin also installed in any other scope is refused). skllz remembers what **it** switched off, per scope, in `~/.skllz/plugins-off.json`; a plugin that was already off is left alone and not remembered, so `restore` never switches on something you had switched off yourself. `restore` looks at the current state first: a plugin you already switched back on, or that is no longer installed in that scope, is dropped from the record and named. An id that is not installed, or does not look like `<name>@<marketplace>`, stops the whole command before anything runs, and so does a record skllz cannot write; if saving fails after a switch anyway, skllz stops and prints the `claude` command that undoes it. `--dry-run` prints the `claude` commands instead.
+
+## Moving over from installed plugins and from `skills`
+
+If you already installed plugins through Claude Code, or skills with Vercel's `skills`, `skllz import` turns them into sources so you do not have to look up each repository by hand. Run it with `--dry-run` first: it prints what it would add and changes nothing.
+
+### Plugins installed through Claude Code
+
+`skllz import plugin` asks Claude Code which plugins are installed (`claude plugin list --json`), looks each one up in its marketplace (`~/.claude/plugins/known_marketplaces.json` and the marketplace's `.claude-plugin/marketplace.json`), and adds the git repository the marketplace names (or the marketplace's folder, for a marketplace added from a local folder), with that plugin's skills folder. With no id it takes every enabled plugin; name ids to take only those.
+
+Anthropic's `document-skills` plugin, from the `anthropics/skills` marketplace, lists four skills of the repository's nineteen. Imported, it becomes a source with those four on:
+
+```console
+$ skllz import plugin document-skills@anthropic-agent-skills --dry-run
+would add document-skills <- https://github.com/anthropics/skills.git (skills in skills; on: xlsx, docx, pptx, pdf)
+would switch off document-skills@anthropic-agent-skills
+$ skllz import plugin document-skills@anthropic-agent-skills
+added document-skills <- https://github.com/anthropics/skills.git (skills in skills; on: xlsx, docx, pptx, pdf)
+switched off: document-skills@anthropic-agent-skills (user)
+note: run "skllz apply" to write the plugin
+note: a running Claude Code session picks this up when it restarts
+$ skllz list
+[-] document-skills  4/19 on  (git https://github.com/anthropics/skills.git)
+...
+```
+
+The installed plugin is switched off the way `skllz plugins off` does it, and recorded, so `skllz plugins restore` switches it back on. From here it is an ordinary source: switch more of its skills on or off, then `skllz apply`.
+
+What is not imported is listed with the reason, and left installed and on:
+
+- a plugin from npm or another source that is not a git repository;
+- a plugin whose installed copy has no skills (one that only adds a language server, hooks or MCP servers);
+- a plugin whose name is already a source in your configuration.
+
+The source follows the repository's branch (or the `ref` the marketplace names). It does not stay on the commit the marketplace pinned; `skllz update` shows you what changed before you apply it.
+
+### Skills installed with `skills`
+
+`skllz import skills` reads the lock file `skills` writes. By default that is the global lock, for skills installed with `-g`: `$XDG_STATE_HOME/skills/.skill-lock.json`, or `~/.agents/.skill-lock.json` when `XDG_STATE_HOME` is not set. Name a project's `skills-lock.json` to import from a project instead.
+
+Skills from the same repository and folder become one source, with only the skills in the lock on. A skill installed under another name (`skills add --rename`) keeps that name through `as`. After `npx skills add anthropics/skills -g --skill pdf --skill xlsx`:
+
+```console
+$ skllz import skills
+added skills <- https://github.com/anthropics/skills.git (skills in skills; on: pdf, xlsx)
+note: run "skllz apply" to write the plugin
+note: the copies "npx skills" installed still load; remove them with: npx skills remove -g pdf xlsx
+```
+
+skllz does not remove what `skills` installed. Until you run the printed command, the session loads `pdf` from `~/.claude/skills/pdf` and `my-skills:pdf` from the plugin. The command removes only those folders and their lock entries; the plugin skllz writes stays.
+
+Skills from npm packages or from a website (`sourceType` other than `github`, `gitlab`, `git` or `local`), entries without a path, and a repository folder that is already a source are listed and skipped; for the last, skllz prints the `skllz on` command that switches the same skills on in the existing source.
 
 ## Comparison
 
