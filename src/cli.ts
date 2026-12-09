@@ -25,6 +25,8 @@ const HELP = [
   "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
   "  skllz status                       what is on, and whether the plugin is up to date",
   "  skllz plugins                      what else loads: installed plugins, standalone skills, shared names",
+  "  skllz plugins off|on <id>...       switch installed plugins off or on (skllz remembers what it switched off)",
+  "  skllz plugins restore              switch back on what skllz switched off and is still off",
   "  skllz deps check <skill-folder>... compare skill-deps.json with SKILL.md (exits 1 on drift)",
   "  skllz deps suggest <skill-folder>  write a first skill-deps.json (--dry-run prints it)",
   "",
