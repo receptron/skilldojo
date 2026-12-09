@@ -129,6 +129,7 @@ skllz can supply files and skills, so for those a missing required entry stops `
 | `skills` | pulled in (below); error if the skill does not exist in the source | warning if the skill is off or does not exist |
 | `plugins` | warning naming `source` | note |
 | `commands` | warning | note |
+| `mentions` | (no `required` field) ignored by `apply` and `status`, never copied; an error only for [`deps check`](#drift-check-skllz-deps-check-skill-folder) | |
 
 "Missing" for a file includes a path that contains a symbolic link. Warnings and notes are reported by `apply`, `apply --dry-run` and `status` like every other warning, and are hidden by `apply --yes`.
 
@@ -143,7 +144,12 @@ The plan is computed from the configuration and the sources every time; dependen
 
 ### Conflicts
 
-- **One output path, two things.** Every path in the output plugin (skill folders `skills/<name>/`, dependency files, the reserved paths) is compared after Unicode NFC normalisation followed by the locale-independent Unicode lowercase mapping (JavaScript's `toLowerCase()`), so `Docs/Guide.md` and `docs/guide.md`, or skills named `Review` and `review`, are one path, as they are on macOS and Windows. Two copies that land on one path stop `apply`, naming both, like a skill name collision, unless they are the very same file: the same source and the same path, byte for byte. Folder entries are expanded into the files they contain before this comparison, so two folders may overlap; but a copied **file** whose path is a folder of another copied file (`docs` and `docs/guide.md`) is a conflict too. All of this is decided on the plan, before anything is copied. Version 1 has no renaming for files; turn one of the skills off.
+- **One output path, two things.** Every path in the output plugin (skill folders `skills/<name>/`, dependency files, the reserved paths) is compared after Unicode NFC normalisation followed by the locale-independent Unicode lowercase mapping (JavaScript's `toLowerCase()`), so `Docs/Guide.md` and `docs/guide.md`, or skills named `Review` and `review`, are one path, as they are on macOS and Windows. The plan is a set of **nodes**, each a folder or a file: every skill folder, every folder entry (even an empty one), every file it contains, every file entry, and every folder on the way to any of them. Only two overlaps are permitted:
+
+  1. the same **folder** produced by several entries or skills;
+  2. the same **file** produced from the same source and the same path (it is copied once).
+
+  Any other two nodes that share a normalised path are a conflict: two different files, or a file and a folder (`docs` as a file next to `docs/guide.md`, or next to an empty folder entry `docs/`). A conflict stops `apply`, naming both, like a skill name collision, and is decided on the plan, before anything is copied. The rule lists what is allowed rather than what is forbidden on purpose: a shape nobody thought of is a conflict, not a silent overwrite. Version 1 has no renaming for files; turn one of the skills off.
 - **A file path that equals a skill folder** cannot happen: `skills/` is reserved.
 - **A pulled-in skill whose name collides** is a normal skill name collision.
 - A skill renamed with `as` keeps its files; but references to it written as `/old-name` or `skills/old-name/` in other skills are not rewritten. `apply` warns when a renamed skill is named in another copied skill's `skills` list.
@@ -228,5 +234,5 @@ A JSON Schema for version 1 will be published at `schema/skill-deps.v1.json` in 
 Settled while this spec was a draft; change them here, with the reason, if they turn out wrong.
 
 1. **The file is `skill-deps.json`.** It says what it is and is unlikely to clash with another tool's file. If Agent Skills adopts a convention for the same information, skllz follows it and reads this name as well.
-2. **`required` defaults to `true`, in every list.** A forgotten `required` then errs on the loud side: a missing file or skill stops `apply`, and a missing plugin or command is a warning rather than a note (see [Required](#required-what-it-changes)). Only what a skill can do without is written `"required": false`.
+2. **`required` defaults to `true`, in every list that has it** (`files`, `skills`, `plugins`, `commands`; `mentions` has none). A forgotten `required` then errs on the loud side: a missing file or skill stops `apply`, and a missing plugin or command is a warning rather than a note (see [Required](#required-what-it-changes)). Only what a skill can do without is written `"required": false`.
 3. **Version 1 has no skill dependencies across sources.** `skills` names skills of the same source only. A skill that needs a skill of another plugin says so with a `plugins` entry; a cross-source `skills` entry can be added in a later version if it is asked for.
