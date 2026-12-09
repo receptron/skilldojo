@@ -75,8 +75,15 @@ const rowsOfSource = (source: TreeSource, open: readonly string[]): Row[] => [
   ...(open.includes(source.name) ? source.skills.map((skill) => ({ source: source.name, skill: skill.name })) : []),
 ];
 
+type Drawn = { tree: readonly TreeSource[]; view: TuiView };
+
+const drawnOf = (state: TuiState): Drawn => {
+  const view = viewOf(state.config, state.scanned);
+  return { tree: buildTree(state.config, view.pulled), view };
+};
+
 export const rowsOf = (state: TuiState): Row[] =>
-  buildTree(state.config).flatMap((source) => rowsOfSource(source, state.open));
+  drawnOf(state).tree.flatMap((source) => rowsOfSource(source, state.open));
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
@@ -184,8 +191,6 @@ const skillText = (skill: TreeSkill, shared: readonly string[]): string =>
 const sourceText = (source: TreeSource, isOpen: boolean): string =>
   `${isOpen ? "▾" : "▸"} ${STATE_MARK[source.state]} ${source.name}  ${source.enabledCount}/${source.skills.length} on`;
 
-type Drawn = { tree: readonly TreeSource[]; view: TuiView };
-
 const rowText = (state: TuiState, drawn: Drawn, row: Row): string => {
   const source = drawn.tree.find((item) => item.name === row.source);
   if (source === undefined) return "";
@@ -213,11 +218,6 @@ const bodyLines = (state: TuiState, drawn: Drawn, size: Size): string[] => {
     .map((row, index) => ({ text: cutToWidth(rowText(state, drawn, row), size.columns), index }))
     .slice(state.top, state.top + bodyHeight(size))
     .map(({ text, index }) => (index === state.cursor ? `${INVERSE}${text}${RESET}` : text));
-};
-
-const drawnOf = (state: TuiState): Drawn => {
-  const view = viewOf(state.config, state.scanned);
-  return { tree: buildTree(state.config, view.pulled), view };
 };
 
 export const render = (state: TuiState, size: Size): string[] => {

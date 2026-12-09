@@ -112,3 +112,24 @@ test("the rendered tree marks states and renames", () => {
   ]);
   assert.match(renderTree([])[0] ?? "", /No sources yet/);
 });
+
+test("a skill pulled in but missing from the last recorded scan is listed with who needs it", () => {
+  const tree = buildTree(
+    configWith({ s: source({ skills: { top: { enabled: true } }, lastScan: { top: "1" } }) }),
+    new Map([["s/dep", ["s/top"]]]),
+  );
+  assert.deepEqual(tree[0]?.skills, [
+    { name: "dep", enabled: false, pulledBy: ["s/top"] },
+    { name: "top", enabled: true },
+  ]);
+  assert.deepEqual(
+    buildTree(
+      configWith({ s: source() }),
+      new Map([
+        ["other/dep", ["other/top"]],
+        ["s2/x", ["s2/y"]],
+      ]),
+    )[0]?.skills,
+    [],
+  );
+});

@@ -298,3 +298,24 @@ test("a terminal too short for the header and message lines shows only the list,
   });
   assert.deepEqual(render(state, { rows: 3, columns: 80 }).map(plain), ["▸ ○ a  0/2 on", "▾ ◐ b  1/2 on", "    ● x"]);
 });
+
+test("a pulled-in skill found by the scan but not in the last recorded scan still gets a row and its marks", () => {
+  const config = configWith({
+    a: source({ skills: { top: { enabled: true } }, lastScan: { top: "1" } }),
+    b: source({ skills: { dep: { enabled: true } }, lastScan: { dep: "2" } }),
+  });
+  const scanned = [
+    ...scannedOf(config, { "a/top": { skills: [{ name: "dep" }] } }),
+    ...scannedOf(configWith({ a: source({ lastScan: { dep: "3" } }) })),
+  ];
+  const state = { ...initialState(config, scanned), open: ["a"] };
+  assert.deepEqual(rowsOf(state), [
+    { source: "a" },
+    { source: "a", skill: "dep" },
+    { source: "a", skill: "top" },
+    { source: "b" },
+  ]);
+  const lines = render(state, WIDE).map(plain);
+  assert.ok(lines.includes("    + dep  <- needed by a/top  ! same name as b/dep"), lines.join("\n"));
+  assert.equal(press(state, "bottom").cursor, 3);
+});
