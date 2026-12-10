@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveClosure } from "../src/core/closure.ts";
+import { offWarnings, resolveClosure } from "../src/core/closure.ts";
 import type { ScannedSkill } from "../src/core/scanned.ts";
 import { configWith, source } from "./helpers.ts";
 
@@ -67,10 +67,8 @@ test("an absent required skill is an error, an absent or off optional one a warn
     skill("off"),
   ]);
   assert.deepEqual(closure.errors, ["a/x needs skill gone, which is not in source a"]);
-  assert.deepEqual(closure.warnings, [
-    "a/x can use skill maybe, which is not in source a",
-    "a/x can use a/off, which is off",
-  ]);
+  assert.deepEqual(closure.warnings, ["a/x can use skill maybe, which is not in source a"]);
+  assert.deepEqual(offWarnings(closure.off, []), ["a/x can use a/off, which is off"]);
   assert.deepEqual(Object.keys(pulled(closure)), ["x"]);
 });
 
@@ -105,19 +103,12 @@ test("the configuration is never changed", () => {
   assert.equal(JSON.stringify(config), before);
 });
 
-test("an optional skill that is off is not reported when a skill that is on has its name", () => {
-  const refersToY = skill("x", { skills: [{ name: "y", required: false }] });
-  const fromB = configWith({ a: source({ skills: on("x") }), b: source({ skills: on("y") }) });
-  assert.deepEqual(resolveClosure(fromB, [refersToY, skill("y"), skill("y", undefined, "b")]).warnings, []);
-  const renamed = configWith({
-    a: source({ skills: on("x") }),
-    b: source({ skills: { z: { enabled: true, as: "Y" } } }),
-  });
-  assert.deepEqual(resolveClosure(renamed, [refersToY, skill("y"), skill("z", undefined, "b")]).warnings, []);
-  const upper = skill("x", { skills: [{ name: "Y", required: false }] });
-  assert.deepEqual(resolveClosure(fromB, [upper, skill("Y"), skill("y", undefined, "b")]).warnings, []);
-  const offInB = configWith({ a: source({ skills: on("x") }), b: source() });
-  assert.deepEqual(resolveClosure(offInB, [refersToY, skill("y"), skill("y", undefined, "b")]).warnings, [
-    "a/x can use a/y, which is off",
-  ]);
+test("an off reference is reported unless a written name provides it, compared without case", () => {
+  const reference = { from: "a/x", key: "a/y", name: "y" };
+  const off = [reference];
+  assert.deepEqual(offWarnings(off, []), ["a/x can use a/y, which is off"]);
+  assert.deepEqual(offWarnings(off, ["z", "b-y"]), ["a/x can use a/y, which is off"]);
+  assert.deepEqual(offWarnings(off, ["y"]), []);
+  assert.deepEqual(offWarnings(off, ["Y"]), []);
+  assert.deepEqual(offWarnings([{ ...reference, name: "Y" }], ["y"]), []);
 });

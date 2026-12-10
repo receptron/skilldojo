@@ -1,6 +1,6 @@
 # Using skllz: a walkthrough with real plugins
 
-This guide builds one plugin out of four real sources, shows every command's actual output, and then compares skllz with installing plugins through Claude Code and with Vercel's `skills` CLI, so you can tell which one fits your case. For the reference (every command, the configuration, safety), see the [README](../README.md).
+This guide picks skills from four real sources and places them in `~/.claude/skills`, shows every command's actual output, and then compares skllz with installing plugins through Claude Code and with Vercel's `skills` CLI, so you can tell which one fits your case. For the reference (every command, the configuration, safety), see the [README](../README.md).
 
 - [When skllz helps, and when it does not](#when-skllz-helps-and-when-it-does-not)
 - [Walkthrough](#walkthrough)
@@ -24,8 +24,8 @@ skllz is worth it when at least one of these is true:
 
 Use something else when:
 
-- **You need a plugin's hooks, agents, MCP servers or commands.** skllz assembles skills only. Install that plugin through Claude Code.
-- **You share skills across several agents** (Codex, Cursor, Gemini CLI...). Vercel's `skills` installs one copy for all of them; skllz writes a Claude Code plugin.
+- **You need a plugin's hooks, agents, MCP servers or commands.** skllz places skills only. Install that plugin through Claude Code.
+- **You share skills across several agents** (Codex, Cursor, Gemini CLI...). Vercel's `skills` installs one copy for all of them; skllz places skills for Claude Code only.
 - **The selection should live in a project repository for your team.** Commit the skills into `.claude/skills/` (by hand or with `skills`); skllz manages your personal setup under your home folder.
 
 ## Walkthrough
