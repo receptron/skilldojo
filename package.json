@@ -1,6 +1,6 @@
 {
   "name": "skllz",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Pick the skills you want from Claude Code plugins and skill repositories, one at a time, and place them in ~/.claude/skills next to your own.",
   "license": "MIT",
   "author": "receptron",
