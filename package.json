@@ -1,6 +1,6 @@
 {
   "name": "skllz",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pick the skills you want from many repositories and plugins, and assemble them into one Claude Code plugin.",
   "license": "MIT",
   "author": "receptron",
