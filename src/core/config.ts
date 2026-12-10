@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { describeIssues } from "./issues.ts";
+import { layoutSchema } from "./layout.ts";
 import { manifestSchema } from "./manifest.ts";
 import { NAME_PATTERN, NAME_RULE } from "./names.ts";
 import { fail, ok, type Result } from "./result.ts";
@@ -22,7 +23,7 @@ export const sourceSchema = z.object({
 
 export const configSchema = z.object({
   version: z.literal(1),
-  plugin: z.object({ name: nameSchema, outDir: z.string().min(1) }),
+  plugin: z.object({ name: nameSchema, outDir: z.string().min(1), layout: layoutSchema.default("links") }),
   sources: z.record(nameSchema, sourceSchema).default({}),
 });
 
@@ -33,7 +34,7 @@ export const DEFAULT_PLUGIN_NAME = "my-skills";
 
 export const defaultConfig = (): Config => ({
   version: 1,
-  plugin: { name: DEFAULT_PLUGIN_NAME, outDir: `~/.claude/skills/${DEFAULT_PLUGIN_NAME}` },
+  plugin: { name: DEFAULT_PLUGIN_NAME, outDir: `~/.claude/skills/${DEFAULT_PLUGIN_NAME}`, layout: "links" },
   sources: {},
 });
 

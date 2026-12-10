@@ -42,7 +42,7 @@ before(() => {
   git("add", "-A");
   git("commit", "--quiet", "-m", "first");
   mkdirSync(path.join(home, ".skllz"), { recursive: true });
-  const config = { version: 1, plugin: { name: "mine", outDir }, sources: {} };
+  const config = { version: 1, plugin: { name: "mine", outDir, layout: "plugin" }, sources: {} };
   writeFileSync(path.join(home, ".skllz", "config.json"), JSON.stringify(config));
 });
 
@@ -92,15 +92,19 @@ test("--json output is machine-readable", async () => {
   assert.ok(typeof status === "object" && status !== null && "output" in status && status.output === "current");
 });
 
-test("a second source with the same skill name is a collision until renamed", async () => {
+test("a second source with the same skill name renames both, and says so", async () => {
   const local = path.join(root, "local");
   writeSkill(local, "alpha");
   assert.equal((await skllz("add", local)).code, 0);
-  const refused = await skllz("apply");
-  assert.equal(refused.code, 1);
-  assert.match(refused.stderr, /two skills would share a name: alpha \(local\/alpha, up\/alpha\)/);
+  const applied = await skllz("apply");
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.match(applied.stderr, /local\/alpha is written as local-alpha: alpha is already taken/);
+  assert.match(applied.stderr, /up\/alpha is written as up-alpha: alpha is already taken/);
+  assert.ok(existsSync(path.join(outDir, "skills", "local-alpha", "SKILL.md")));
+  assert.ok(existsSync(path.join(outDir, "skills", "up-alpha", "SKILL.md")));
   assert.equal((await skllz("off", "local")).code, 0);
   assert.equal((await skllz("apply")).code, 0);
+  assert.ok(existsSync(path.join(outDir, "skills", "alpha", "SKILL.md")));
 });
 
 test("rename writes a skill under another name, refuses one in use, and --reset undoes it", async () => {
@@ -123,7 +127,7 @@ test("rename writes a skill under another name, refuses one in use, and --reset 
     warnings: [],
     notes: [],
   });
-  assert.equal((await skllz("apply")).code, 1);
+  assert.match((await skllz("apply")).stderr, /local\/alpha is written as local-alpha/);
   assert.equal((await skllz("off", "local")).code, 0);
   assert.equal((await skllz("apply")).code, 0);
 });
@@ -146,7 +150,7 @@ test("apply refuses a folder skllz did not write", async () => {
   const config = JSON.parse(readFileSync(configFile, "utf8"));
   const foreign = path.join(root, "foreign");
   mkdirSync(foreign);
-  writeFileSync(configFile, JSON.stringify({ ...config, plugin: { name: "mine", outDir: foreign } }));
+  writeFileSync(configFile, JSON.stringify({ ...config, plugin: { name: "mine", outDir: foreign, layout: "plugin" } }));
   const refused = await skllz("apply");
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /was not written by skllz/);
@@ -240,7 +244,7 @@ test("a symbolic link at the output, dangling or not, is left alone", async (t) 
   const config = JSON.parse(readFileSync(configFile, "utf8"));
   const link = path.join(root, "linked-out");
   if (!trySymlink(path.join(root, "nowhere"), link)) return t.skip("symbolic links are not permitted here");
-  writeFileSync(configFile, JSON.stringify({ ...config, plugin: { name: "mine", outDir: link } }));
+  writeFileSync(configFile, JSON.stringify({ ...config, plugin: { name: "mine", outDir: link, layout: "plugin" } }));
   const dangling = await skllz("apply");
   assert.equal(dangling.code, 1);
   assert.match(dangling.stderr, /was not written by skllz/);

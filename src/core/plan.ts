@@ -7,14 +7,25 @@ import { underRoot } from "./plugin-root.ts";
 import { PLUGIN_ROOT_PREFIX, references, skillOfReference, uncovered } from "./references.ts";
 import { outputName, skillKey, type ScannedSkill } from "./scanned.ts";
 import { isSkillEnabled } from "./tree.ts";
+import { renameClashes, viaOf, type Renamed, type Via } from "./layout.ts";
+import { own } from "./names.ts";
 
-export type Copy = { source: string; skill: string; dir: string; hash: string; to: string; pulledBy: string[] };
+export type Copy = {
+  source: string;
+  skill: string;
+  dir: string;
+  hash: string;
+  to: string;
+  pulledBy: string[];
+  via: Via;
+};
 export type FileCopy = { source: string; from: string; to: string; hash: string; entry: string; entryFrom: string };
 export type Collision = { to: string; from: string[] };
 export type Reference = { to: string; paths: string[] };
 export type FolderCopy = { source: string; from: string; to: string };
 export type ApplyPlan = {
   copies: Copy[];
+  renamed: Renamed[];
   files: FileCopy[];
   folders: FolderCopy[];
   collisions: Collision[];
@@ -35,14 +46,32 @@ const merge = (all: readonly Findings[]): Findings => ({
   notes: all.flatMap((item) => item.notes),
 });
 
-const copyOf = (config: Config, { scanned, pulledBy }: Selected): Copy => ({
-  source: scanned.source,
-  skill: scanned.skill,
-  dir: scanned.dir,
-  hash: scanned.hash,
-  to: outputName(config, scanned),
-  pulledBy: [...pulledBy].sort(),
+const isExplicit = (config: Config, scanned: ScannedSkill): boolean =>
+  own(config.sources, scanned.source)?.skills[scanned.skill]?.as !== undefined;
+
+const copyOf = (config: Config, item: Selected) => ({
+  source: item.scanned.source,
+  skill: item.scanned.skill,
+  dir: item.scanned.dir,
+  hash: item.scanned.hash,
+  to: outputName(config, item.scanned),
+  pulledBy: [...item.pulledBy].sort(),
+  via: viaOf(config.plugin.layout, item),
+  explicit: isExplicit(config, item.scanned),
 });
+
+type Names = ReadonlyMap<string, string>;
+
+const namedCopies = (config: Config, selected: readonly Selected[], facts: Facts) => {
+  const { named, renamed } = renameClashes(
+    selected.map((item) => copyOf(config, item)),
+    facts.taken ?? new Set(),
+  );
+  const copies = named
+    .map(({ explicit: __explicit, ...copy }): Copy => copy)
+    .sort((a, b) => a.to.localeCompare(b.to) || a.source.localeCompare(b.source));
+  return { copies, renamed, names: new Map(copies.map((copy) => [`${copy.source}/${copy.skill}`, copy.to])) };
+};
 
 type Declared = { files: FileCopy[]; folders: FolderCopy[]; findings: Findings };
 
@@ -121,22 +150,20 @@ const namedSkills = (item: Selected): string[] => [
   ]),
 ];
 
-const renameWarnings = (config: Config, selected: readonly Selected[]): string[] => {
-  const copied = new Map(selected.map((item) => [skillKey(item.scanned), outputName(config, item.scanned)]));
-  return selected.flatMap((item) =>
+const renameWarnings = (names: Names, selected: readonly Selected[]): string[] =>
+  selected.flatMap((item) =>
     namedSkills(item).flatMap((name) => {
-      const as = copied.get(`${item.scanned.source}/${name}`);
+      const as = names.get(`${item.scanned.source}/${name}`);
       return as === undefined || as === name
         ? []
         : [`${skillKey(item.scanned)} refers to ${item.scanned.source}/${name} by name, but it is copied as ${as}`];
     }),
   );
-};
 
-const referencesOf = (config: Config, selected: readonly Selected[]): Reference[] =>
+const referencesOf = (names: Names, selected: readonly Selected[]): Reference[] =>
   selected
     .map((item) => ({
-      to: outputName(config, item.scanned),
+      to: names.get(skillKey(item.scanned)) ?? item.scanned.skill,
       paths: uncovered(item.manifest, item.scanned.text).map((path) => `${PLUGIN_ROOT_PREFIX}${path}`),
     }))
     .filter((reference) => reference.paths.length > 0)
@@ -171,21 +198,20 @@ const missingOf = (config: Config, scanned: readonly ScannedSkill[]): string[] =
 
 export const buildPlan = (config: Config, scanned: readonly ScannedSkill[], facts: Facts = NO_FACTS): ApplyPlan => {
   const closure = resolveClosure(config, scanned);
-  const copies = closure.selected
-    .map((item) => copyOf(config, item))
-    .sort((a, b) => a.to.localeCompare(b.to) || a.source.localeCompare(b.source));
+  const { copies, renamed: autoRenamed, names } = namedCopies(config, closure.selected, facts);
   const { files, folders, findings } = filesOf(closure.selected, facts);
   const external = merge(closure.selected.map((item) => externalFindings(item, facts)));
-  const renamed = { ...noFindings(), warnings: renameWarnings(config, closure.selected) };
+  const renamed = { ...noFindings(), warnings: renameWarnings(names, closure.selected) };
   const all = merge([{ ...closure, notes: [] }, findings, external, renamed]);
   const clashes = clashesOf(nodesOf(copies, files, folders));
   return {
     copies,
+    renamed: autoRenamed,
     files,
     folders,
     collisions: clashes.filter((clash) => clash.kind === "skills").map(asCollision),
     conflicts: clashes.filter((clash) => clash.kind === "files").map(asCollision),
-    references: referencesOf(config, closure.selected),
+    references: referencesOf(names, closure.selected),
     missing: missingOf(config, scanned),
     ...all,
   };
