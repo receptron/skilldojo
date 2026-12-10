@@ -1,4 +1,4 @@
-import { resolveClosure, type Selected } from "./closure.ts";
+import { offWarnings, resolveClosure, type Selected } from "./closure.ts";
 import type { Config } from "./config.ts";
 import { entryKey, NO_FACTS, type Facts } from "./facts.ts";
 import { isFolderPath, type FileEntry } from "./manifest.ts";
@@ -202,7 +202,8 @@ export const buildPlan = (config: Config, scanned: readonly ScannedSkill[], fact
   const { files, folders, findings } = filesOf(closure.selected, facts);
   const external = merge(closure.selected.map((item) => externalFindings(item, facts)));
   const renamed = { ...noFindings(), warnings: renameWarnings(names, closure.selected) };
-  const all = merge([{ ...closure, notes: [] }, findings, external, renamed]);
+  const off = { ...noFindings(), warnings: offWarnings(closure.off, names.values()) };
+  const all = merge([{ ...closure, notes: [] }, off, findings, external, renamed]);
   const clashes = clashesOf(nodesOf(copies, files, folders));
   return {
     copies,

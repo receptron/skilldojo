@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntryFacts, Facts } from "../src/core/facts.ts";
 import { appliedRecord, appliedSchema, outputState } from "../src/core/output.ts";
+import { manifestSchema } from "../src/core/manifest.ts";
 import { buildPlan } from "../src/core/plan.ts";
 import type { Layout } from "../src/core/layout.ts";
 import { PLUGIN_ROOT_PREFIX, references } from "../src/core/references.ts";
@@ -306,4 +307,19 @@ test("a record written before dependencies existed still reads as current", () =
     copies: [{ to: "x", source: "a", skill: "x", hash: "h-x" }],
   });
   assert.equal(outputState(old, "p", planned), "current");
+});
+
+test("an off optional skill is not reported when a skill that is on is written under its name, and is once clashes rename it", () => {
+  const refersToY = { x: manifestSchema.parse({ version: 1, skills: [{ name: "y", required: false }] }) };
+  const a = source({ skills: { x: { enabled: true }, y: { enabled: false } }, dependencies: refersToY });
+  const items = [scanned("a", "x"), scanned("a", "y"), scanned("b", "y"), scanned("c", "y")];
+  const offWarning = "a/x can use a/y, which is off";
+  const one = configWith({ a, b: source({ skills: { y: { enabled: true } } }) });
+  assert.equal(buildPlan(one, items).warnings.includes(offWarning), false);
+  const two = configWith({
+    a,
+    b: source({ skills: { y: { enabled: true } } }),
+    c: source({ skills: { y: { enabled: true } } }),
+  });
+  assert.equal(buildPlan(two, items).warnings.includes(offWarning), true);
 });

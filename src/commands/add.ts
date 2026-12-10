@@ -13,6 +13,7 @@ import { gitClone } from "../io/git.ts";
 import { scanSource, type SourceScan } from "../io/scan.ts";
 import { sourceRoot } from "../io/paths.ts";
 import { output, type Command, type Context } from "./context.ts";
+import { APPLY_NOTE } from "../core/notes.ts";
 
 const USAGE = "usage: skllz add <git-url|path> [--name <name>] [--skills-dir <dir>] [--ref <branch>]";
 
@@ -105,7 +106,7 @@ const addLocked: Command = async (context, args) => {
   const count = Object.keys(source.lastScan).length;
   return output({ name, source }, [
     `added ${name}: ${count} skill(s), all on (${fetched.kind} ${fetched.location})`,
-    'run "skllz apply" to write the plugin',
+    APPLY_NOTE,
   ]);
 };
 

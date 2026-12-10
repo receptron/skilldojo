@@ -31,9 +31,7 @@ export const panelTitle = (panel: Panel): string =>
   panel.kind === "preview" ? "what skllz apply would write" : "skllz apply";
 
 export const panelHint = (panel: Panel): string =>
-  panel.kind === "preview" && panel.plan !== null
-    ? "y writes the plugin  ·  any other key goes back"
-    : "any key goes back";
+  panel.kind === "preview" && panel.plan !== null ? "y applies  ·  any other key goes back" : "any key goes back";
 
 export const fitPanel = (lines: readonly string[], height: number): string[] => {
   if (lines.length <= height) return [...lines];

@@ -8,6 +8,7 @@ import type { ScannedSkill } from "./scanned.ts";
 import { fitPanel, panelHint, panelTitle, type Panel } from "./tui-panel.ts";
 import { cutToWidth } from "./width.ts";
 import { viewOf, type TuiView } from "./tui-view.ts";
+import { APPLY_NOTE } from "./notes.ts";
 
 export type Key =
   | "up"
@@ -197,7 +198,7 @@ export const step = (before: TuiState, key: Key): { state: TuiState; effect: Eff
 export const savedState = (state: TuiState): TuiState => ({
   ...state,
   saved: state.config,
-  message: 'saved; run "skllz apply" to write the plugin',
+  message: `saved; ${APPLY_NOTE}`,
 });
 
 export const saveFailed = (state: TuiState, error: string): TuiState => ({ ...state, message: `not saved: ${error}` });

@@ -4,6 +4,7 @@ import { SkllzError } from "../errors.ts";
 import { loadConfig, saveConfig } from "../io/config-store.ts";
 import { output, type Command } from "./context.ts";
 import { locked } from "./locked.ts";
+import { APPLY_NOTE } from "../core/notes.ts";
 
 const USAGE = "usage: skllz rename <source>/<skill> <new-name>, or skllz rename <source>/<skill> --reset";
 
@@ -24,9 +25,5 @@ export const rename: Command = locked(async (context, args) => {
   await saveConfig(context.home, renamed.value.config);
   const { as, sharedWithOff } = renamed.value;
   const line = as === null ? `${request.target}: back to its own name` : `${request.target} -> ${as}`;
-  return output(
-    { skill: request.target, as },
-    [line, 'run "skllz apply" to write the plugin'],
-    as === null ? [] : sharedWarning(as, sharedWithOff),
-  );
+  return output({ skill: request.target, as }, [line, APPLY_NOTE], as === null ? [] : sharedWarning(as, sharedWithOff));
 });

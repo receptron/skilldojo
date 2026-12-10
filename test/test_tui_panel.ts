@@ -54,7 +54,7 @@ test("the result shows what apply said, or why nothing was written", () => {
 });
 
 test("only a preview apply can go ahead with offers y", () => {
-  assert.match(panelHint(previewPanel(OK, PLAN)), /^y writes the plugin/);
+  assert.match(panelHint(previewPanel(OK, PLAN)), /^y applies/);
   assert.equal(panelHint(previewPanel({ ok: false, error: "x" }, null)), "any key goes back");
   assert.equal(panelHint(resultPanel({ ok: false, error: "x" })), "any key goes back");
 });
@@ -96,7 +96,7 @@ test("a panel is drawn with the header, its title, its lines and the hint, withi
   const lines = render(state, { rows: 20, columns: 80 });
   assert.equal(lines[1], "what skllz apply would write");
   assert.deepEqual(lines.slice(2, -1), previewPanel(OK, PLAN).lines);
-  assert.match(lines.at(-1) ?? "", /^y writes the plugin/);
+  assert.match(lines.at(-1) ?? "", /^y applies/);
   [1, 3, 5].forEach((rows) => assert.ok(render(state, { rows, columns: 10 }).length <= rows, String(rows)));
   render(state, { rows: 20, columns: 10 }).forEach((line) => assert.ok([...line].length <= 10, line));
 });

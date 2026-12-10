@@ -1,6 +1,6 @@
 # Using skllz: a walkthrough with real plugins
 
-This guide builds one plugin out of four real sources, shows every command's actual output, and then compares skllz with installing plugins through Claude Code and with Vercel's `skills` CLI, so you can tell which one fits your case. For the reference (every command, the configuration, safety), see the [README](../README.md).
+This guide picks skills from four real sources and places them in `~/.claude/skills`, shows every command's actual output, and then compares skllz with installing plugins through Claude Code and with Vercel's `skills` CLI, so you can tell which one fits your case. For the reference (every command, the configuration, safety), see the [README](../README.md).
 
 - [When skllz helps, and when it does not](#when-skllz-helps-and-when-it-does-not)
 - [Walkthrough](#walkthrough)
@@ -24,8 +24,8 @@ skllz is worth it when at least one of these is true:
 
 Use something else when:
 
-- **You need a plugin's hooks, agents, MCP servers or commands.** skllz assembles skills only. Install that plugin through Claude Code.
-- **You share skills across several agents** (Codex, Cursor, Gemini CLI...). Vercel's `skills` installs one copy for all of them; skllz writes a Claude Code plugin.
+- **You need a plugin's hooks, agents, MCP servers or commands.** skllz places skills only. Install that plugin through Claude Code.
+- **You share skills across several agents** (Codex, Cursor, Gemini CLI...). Vercel's `skills` installs one copy for all of them; skllz places skills for Claude Code only.
 - **The selection should live in a project repository for your team.** Commit the skills into `.claude/skills/` (by hand or with `skills`); skllz manages your personal setup under your home folder.
 
 ## Walkthrough
@@ -35,15 +35,15 @@ Use something else when:
 ```console
 $ npx skllz add https://github.com/anthropics/skills --name anthropic
 added anthropic: 19 skill(s), all on (git https://github.com/anthropics/skills)
-run "skllz apply" to write the plugin
+run "skllz apply" to place the skills
 
 $ npx skllz add https://github.com/vercel-labs/agent-skills --name vercel
 added vercel: 9 skill(s), all on (git https://github.com/vercel-labs/agent-skills)
-run "skllz apply" to write the plugin
+run "skllz apply" to place the skills
 
 $ npx skllz add https://github.com/receptron/centaur
 added centaur: 33 skill(s), all on (git https://github.com/receptron/centaur)
-run "skllz apply" to write the plugin
+run "skllz apply" to place the skills
 ```
 
 Each repository is cloned whole into `~/.skllz/sources/<name>/`. skllz found the skills itself: all three keep them under `skills/<name>/SKILL.md`. (anthropics/skills also has `template/SKILL.md`; it is outside `skills/`, so it is not offered as a skill.)
@@ -54,7 +54,7 @@ A marketplace repository holds many plugins, each with its own `skills/` folder.
 $ npx skllz add https://github.com/anthropics/claude-plugins-official \
     --name frontend-design --skills-dir plugins/frontend-design/skills
 added frontend-design: 1 skill(s), all on (git https://github.com/anthropics/claude-plugins-official)
-run "skllz apply" to write the plugin
+run "skllz apply" to place the skills
 ```
 
 (This clones the whole marketplace for one plugin. Sharing one clone between several sources is on the list.)
@@ -66,12 +66,12 @@ Every skill starts on. The fastest way to a small selection is to switch whole s
 ```console
 $ npx skllz off anthropic vercel centaur
 off: anthropic, vercel, centaur
-run "skllz apply" to write the plugin
+run "skllz apply" to place the skills
 
 $ npx skllz on anthropic/pdf anthropic/docx anthropic/xlsx \
     vercel/react-best-practices centaur/ui-review centaur/issue-draft
 on: anthropic/pdf, anthropic/docx, anthropic/xlsx, vercel/react-best-practices, centaur/ui-review, centaur/issue-draft
-run "skllz apply" to write the plugin
+run "skllz apply" to place the skills
 ```
 
 Switching one skill on in a source that is off turns the source back on **with only that skill**; the rest stay off. `list` shows the result (skills that are off are left out here for space):
@@ -205,11 +205,11 @@ centaur: 3 change(s)
 
 - `+` a skill appeared upstream. It starts **off**: your sessions do not change until you decide.
 - `-` a skill disappeared. If it was on, `apply` and `status` warn that it is gone.
-- `~` a skill's files changed. The next `apply` copies the new content.
+- `~` a skill's files changed. A linked skill shows the new content from the next session; a skill in the plugin gets it on the next `apply`.
 
 A source you trust to follow fully can take new skills as on: set `"newSkills": "on"` on it in the configuration.
 
-`update` never writes the plugin; run `apply` when you have read the report.
+`update` adds and removes no link and leaves the plugin as it is; run `apply` when you have read the report.
 
 ## Skills that need files from their plugin
 
@@ -281,7 +281,7 @@ would switch off document-skills@anthropic-agent-skills
 $ skllz import plugin document-skills@anthropic-agent-skills
 added document-skills <- https://github.com/anthropics/skills.git (skills in skills; on: xlsx, docx, pptx, pdf)
 switched off: document-skills@anthropic-agent-skills (user)
-note: run "skllz apply" to write the plugin
+note: run "skllz apply" to place the skills
 note: a running Claude Code session picks this up when it restarts
 $ skllz list
 [-] document-skills  4/19 on  (git https://github.com/anthropics/skills.git)
@@ -307,7 +307,7 @@ Skills from the same repository and folder become one source, with only the skil
 ```console
 $ skllz import skills
 added skills <- https://github.com/anthropics/skills.git (skills in skills; on: pdf, xlsx)
-note: run "skllz apply" to write the plugin
+note: run "skllz apply" to place the skills
 note: the copies "npx skills" installed still load; remove them with: npx skills remove -g pdf xlsx
 ```
 
