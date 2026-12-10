@@ -28,8 +28,10 @@ const saveLinks = (home: string, links: readonly Link[]): Promise<void> =>
 
 type AtPath = { kind: "absent" } | { kind: "link"; target: string } | { kind: "other" };
 
-const comparable = (target: string): string =>
-  path.resolve(target.replace(LONG_PATH_PREFIX, "")).replace(/[\\/]+$/, "");
+const comparable = (target: string): string => {
+  const resolved = path.resolve(target.replace(LONG_PATH_PREFIX, "")).replace(/[\\/]+$/, "");
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+};
 
 const inspect = async (at: string): Promise<AtPath> => {
   try {

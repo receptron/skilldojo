@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { linkRecordSchema } from "../src/core/layout.ts";
 import { cliIn } from "./cli-harness.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "skllz-links-"));
@@ -34,7 +35,7 @@ const { skllz } = cliIn(home);
 const isLink = (at: string): boolean => existsSync(at) && lstatSync(at).isSymbolicLink();
 const pointsTo = (at: string): string => realpathSync(path.resolve(path.dirname(at), readlinkSync(at)));
 const recorded = (): string[] =>
-  (JSON.parse(readFileSync(record, "utf8")).links as { name: string }[]).map((link) => link.name);
+  linkRecordSchema.parse(JSON.parse(readFileSync(record, "utf8"))).links.map((link) => link.name);
 
 beforeEach(() => {
   rmSync(home, { recursive: true, force: true });

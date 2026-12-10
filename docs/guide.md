@@ -162,7 +162,7 @@ warning: 1 skill(s) refer to plugin files that are not copied; "skllz apply --dr
 
 ## Two skills with one name
 
-`frontend-design` exists in anthropics/skills and, as a plugin of its own, in anthropics/claude-plugins-official. A skill keeps its own name unless another one takes it; with both on, `apply` writes each as `<source>-<skill>` and says so:
+`frontend-design` exists in anthropics/skills and, as a plugin of its own, in anthropics/claude-plugins-official. A skill keeps its own name unless another one takes it; with both on, `apply` writes each skill you have not named yourself as `<source>-<skill>` (adding `-2`, `-3` if that is taken too) and says so:
 
 ```console
 $ npx skllz on anthropic/frontend-design
@@ -175,7 +175,7 @@ note: anthropic/frontend-design is written as anthropic-frontend-design: fronten
 note: frontend-design/frontend-design is written as frontend-design-frontend-design: frontend-design is already taken
 ```
 
-Both are renamed, so the result does not depend on which source was added first. The same happens when a folder you put in `~/.claude/skills` yourself already has the name: your folder stays, and skllz's link takes `<source>-<skill>`.
+Neither has a name of your own here, so both are renamed, and the result does not depend on which source was added first. The same happens when a folder you put in `~/.claude/skills` yourself already has the name: your folder stays, and skllz's link takes `<source>-<skill>`.
 
 To choose the names yourself:
 

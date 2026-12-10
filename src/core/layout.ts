@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Selected } from "./closure.ts";
 import { outputKey } from "./manifest.ts";
+import { NAME_PATTERN, NAME_RULE } from "./names.ts";
 import { references } from "./references.ts";
 
 export const layoutSchema = z.enum(["links", "plugin"]);
@@ -24,33 +25,65 @@ const clashing = (all: readonly Named[], taken: ReadonlySet<string>) => {
     (counts.get(outputKey(named.to))?.length ?? 0) > 1 || (named.via === "link" && taken.has(outputKey(named.to)));
 };
 
+const keyOf = (named: Named): string => `${named.source}/${named.skill}`;
+
+const firstFree = (stem: string, limit: number, isFree: (name: string) => boolean): string =>
+  [stem, ...Array.from({ length: limit }, (_, index) => `${stem}-${index + 2}`)].find(isFree) ?? stem;
+
+const fallbacks = <T extends Named>(all: readonly T[], moving: readonly T[], taken: ReadonlySet<string>) => {
+  const used = new Set(all.filter((item) => !moving.includes(item)).map((item) => outputKey(item.to)));
+  const limit = all.length + taken.size;
+  const chosen = new Map<T, string>();
+  [...moving]
+    .sort((a, b) => keyOf(a).localeCompare(keyOf(b)))
+    .forEach((item) => {
+      const isFree = (name: string) =>
+        !used.has(outputKey(name)) && !(item.via === "link" && taken.has(outputKey(name)));
+      const name = firstFree(fallbackName(item), limit, isFree);
+      used.add(outputKey(name));
+      chosen.set(item, name);
+    });
+  return chosen;
+};
+
 export const renameClashes = <T extends Named>(
   all: readonly T[],
   taken: ReadonlySet<string>,
 ): { named: T[]; renamed: Renamed[] } => {
   const clashes = clashing(all, taken);
-  const pairs = all.map((item) => ({ item, to: item.explicit || !clashes(item) ? item.to : fallbackName(item) }));
+  const chosen = fallbacks(
+    all,
+    all.filter((item) => !item.explicit && clashes(item)),
+    taken,
+  );
+  const pairs = all.map((item) => ({ item, to: chosen.get(item) ?? item.to }));
   return {
     named: pairs.map(({ item, to }) => ({ ...item, to })),
     renamed: pairs
       .filter(({ item, to }) => to !== item.to)
-      .map(({ item, to }) => ({ key: `${item.source}/${item.skill}`, from: item.to, to })),
+      .map(({ item, to }) => ({ key: keyOf(item), from: item.to, to })),
   };
 };
 
 export const linkSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().regex(NAME_PATTERN, NAME_RULE),
   target: z.string().min(1),
   source: z.string(),
   skill: z.string(),
 });
-export const linkRecordSchema = z.object({ version: z.literal(1), links: z.array(linkSchema) });
+const distinctNames = (links: readonly { name: string }[]): boolean =>
+  new Set(links.map((link) => outputKey(link.name))).size === links.length;
+
+export const linkRecordSchema = z.object({
+  version: z.literal(1),
+  links: z.array(linkSchema).refine(distinctNames, "two links share a name"),
+});
 export type Link = z.infer<typeof linkSchema>;
 export type LinkRecord = z.infer<typeof linkRecordSchema>;
 
 export type LinkChanges = { remove: Link[]; create: Link[]; keep: Link[] };
 
-const sameLink = (a: Link, b: Link): boolean => outputKey(a.name) === outputKey(b.name) && a.target === b.target;
+const sameLink = (a: Link, b: Link): boolean => a.name === b.name && a.target === b.target;
 
 export const linkChanges = (wanted: readonly Link[], recorded: readonly Link[]): LinkChanges => ({
   remove: recorded.filter((old) => !wanted.some((link) => sameLink(link, old))),
