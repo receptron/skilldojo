@@ -18,9 +18,9 @@ import { withLock } from "../io/lock.ts";
 import { addNamed } from "./add.ts";
 import { output, type Command, type CommandOutput, type Context } from "./context.ts";
 import { switchCommand } from "./plugins.ts";
+import { APPLY_NOTE } from "../core/notes.ts";
 
 const USAGE = "usage: skllz import plugin [<plugin>@<marketplace>...] | skllz import skills [<lock file>]";
-const APPLY_NOTE = 'run "skllz apply" to write the plugin';
 
 type Added = { origin: Origin; missing: string[] };
 type Imported = { added: Added[]; failures: string[] };

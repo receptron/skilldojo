@@ -104,3 +104,20 @@ test("the configuration is never changed", () => {
   resolveClosure(config, [skill("x", { skills: [{ name: "y" }] }), skill("y")]);
   assert.equal(JSON.stringify(config), before);
 });
+
+test("an optional skill that is off is not reported when a skill that is on has its name", () => {
+  const refersToY = skill("x", { skills: [{ name: "y", required: false }] });
+  const fromB = configWith({ a: source({ skills: on("x") }), b: source({ skills: on("y") }) });
+  assert.deepEqual(resolveClosure(fromB, [refersToY, skill("y"), skill("y", undefined, "b")]).warnings, []);
+  const renamed = configWith({
+    a: source({ skills: on("x") }),
+    b: source({ skills: { z: { enabled: true, as: "Y" } } }),
+  });
+  assert.deepEqual(resolveClosure(renamed, [refersToY, skill("y"), skill("z", undefined, "b")]).warnings, []);
+  const upper = skill("x", { skills: [{ name: "Y", required: false }] });
+  assert.deepEqual(resolveClosure(fromB, [upper, skill("Y"), skill("y", undefined, "b")]).warnings, []);
+  const offInB = configWith({ a: source({ skills: on("x") }), b: source() });
+  assert.deepEqual(resolveClosure(offInB, [refersToY, skill("y"), skill("y", undefined, "b")]).warnings, [
+    "a/x can use a/y, which is off",
+  ]);
+});

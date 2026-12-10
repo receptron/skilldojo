@@ -32,7 +32,7 @@ const COMMANDS: Record<string, Command> = {
 };
 
 const HELP = [
-  "skllz — pick skills from many repositories and plugins, and assemble them into one Claude Code plugin",
+  "skllz — pick skills from many repositories and plugins, and place them in ~/.claude/skills",
   "",
   "  skllz add <git-url|path> [--name n] [--skills-dir d] [--ref branch]",
   "  skllz list                         every source and skill as a tree",
@@ -40,8 +40,8 @@ const HELP = [
   "  skllz rename <source>/<skill> <n>  write a skill under another name (--reset: its own name again)",
   "  skllz tui                          switch sources and skills on one screen (s saves, a applies)",
   "  skllz update [<source>]            git pull, then report added / removed / changed skills",
-  "  skllz apply [--dry-run] [--yes]    write the plugin (~/.claude/skills/<name>/)",
-  "  skllz status                       what is on, and whether the plugin is up to date",
+  "  skllz apply [--dry-run] [--yes]    link the skills into ~/.claude/skills/; those that need plugin files go into ~/.claude/skills/<name>/",
+  "  skllz status                       what is on, and whether the links and the plugin are up to date",
   "  skllz plugins                      what else loads: installed plugins, standalone skills, shared names",
   "  skllz plugins off|on <id>...       switch installed plugins off or on (skllz remembers what it switched off)",
   "  skllz plugins restore              switch back on what skllz switched off and is still off",

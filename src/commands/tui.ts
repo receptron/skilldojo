@@ -21,6 +21,7 @@ import { scanAllSources } from "../io/scan.ts";
 import { openScreen, type Screen } from "../io/terminal.ts";
 import { prepareApply, previewOutput, writePrepared } from "./apply.ts";
 import { output, type Command, type CommandOutput, type Context } from "./context.ts";
+import { APPLY_NOTE } from "../core/notes.ts";
 
 export type Session = {
   screen: Pick<Screen, "size" | "draw" | "nextKey" | "drop">;
@@ -90,9 +91,9 @@ export const runSession = async (before: TuiState, session: Session): Promise<Tu
 
 export const summary = (start: Config, end: TuiState): string[] => {
   if (isDirty(end)) return ["quit without saving the last changes"];
-  if (end.applied !== null && isDeepStrictEqual(end.applied, end.saved)) return ["saved, and the plugin written"];
+  if (end.applied !== null && isDeepStrictEqual(end.applied, end.saved)) return ["saved, and applied"];
   const unchanged = end.applied === null && isDeepStrictEqual(start, end.saved);
-  return unchanged ? [] : ['saved; run "skllz apply" to write the plugin'];
+  return unchanged ? [] : [`saved; ${APPLY_NOTE}`];
 };
 
 const unreadableMessage = (unreadable: readonly string[]): string =>

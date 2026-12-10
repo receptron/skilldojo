@@ -1,17 +1,19 @@
 import type { Config } from "./config.ts";
-import type { Manifest } from "./manifest.ts";
-import { isOn, manifestOf, skillKey, type ScannedSkill } from "./scanned.ts";
+import { outputKey, type Manifest } from "./manifest.ts";
+import { isOn, manifestOf, outputName, skillKey, type ScannedSkill } from "./scanned.ts";
 
 export type Selected = { scanned: ScannedSkill; manifest: Manifest | null; pulledBy: string[] };
 export type Closure = { selected: Selected[]; errors: string[]; warnings: string[] };
 
 type SkillEntry = Manifest["skills"][number];
+type OffReference = { from: string; key: string; name: string };
 type State = {
   config: Config;
   index: Map<string, ScannedSkill>;
   selected: Map<string, Selected>;
   errors: string[];
   warnings: string[];
+  off: OffReference[];
 };
 
 const select = (state: State, scanned: ScannedSkill, pulledBy: string[]): Selected => {
@@ -43,10 +45,19 @@ const follow = (state: State, item: Selected, entry: SkillEntry): Selected[] => 
     return [];
   }
   if (!entry.required) {
-    state.warnings.push(`${from} can use ${key}, which is off`);
+    state.off.push({ from, key, name: entry.name });
     return [];
   }
   return [select(state, target, [from])];
+};
+
+const offWarnings = (state: State): string[] => {
+  const provided = new Set(
+    [...state.selected.values()].map((item) => outputKey(outputName(state.config, item.scanned))),
+  );
+  return state.off
+    .filter((reference) => !provided.has(outputKey(reference.name)))
+    .map((reference) => `${reference.from} can use ${reference.key}, which is off`);
 };
 
 const visit = (state: State, frontier: readonly Selected[]): void => {
@@ -61,11 +72,16 @@ export const resolveClosure = (config: Config, scanned: readonly ScannedSkill[])
     selected: new Map(),
     errors: [],
     warnings: [],
+    off: [],
   };
   const roots = scanned
     .filter((item) => isOn(config, item))
     .sort((a, b) => skillKey(a).localeCompare(skillKey(b)))
     .map((item) => select(state, item, []));
   visit(state, roots);
-  return { selected: [...state.selected.values()], errors: state.errors, warnings: state.warnings };
+  return {
+    selected: [...state.selected.values()],
+    errors: state.errors,
+    warnings: [...state.warnings, ...offWarnings(state)],
+  };
 };

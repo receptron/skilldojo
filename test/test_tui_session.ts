@@ -282,7 +282,7 @@ test("a saves unsaved changes, shows what apply would write, and y writes it wit
     "warning: careful",
     "  x  <- b/x",
   ]);
-  assert.equal(preview.at(-1), "y writes the plugin  ·  any other key goes back");
+  assert.equal(preview.at(-1), "y applies  ·  any other key goes back");
   assert.ok((frames[3] ?? []).includes("wrote 1 skill(s) to /out"));
   assert.equal(end.panel, null);
 });
@@ -363,10 +363,10 @@ test("the line printed on quitting says whether changes were saved and whether t
     "quit without saving the last changes",
   ]);
   assert.deepEqual(await run([{ name: "space" }, { name: "s" }, { name: "q" }]), [
-    'saved; run "skllz apply" to write the plugin',
+    'saved; run "skllz apply" to place the skills',
   ]);
   assert.deepEqual(await run([{ name: "space" }, { name: "a" }, { name: "y" }, { name: "x" }, { name: "q" }]), [
-    "saved, and the plugin written",
+    "saved, and applied",
   ]);
   assert.deepEqual(
     await run([
@@ -381,14 +381,14 @@ test("the line printed on quitting says whether changes were saved and whether t
       { name: "s" },
       { name: "q" },
     ]),
-    ['saved; run "skllz apply" to write the plugin'],
+    ['saved; run "skllz apply" to place the skills'],
   );
   assert.deepEqual(
     await run([{ name: "space" }, { name: "a" }, { name: "y" }, { name: "x" }, { name: "q" }], {
       ok: false,
       error: "busy",
     }),
-    ['saved; run "skllz apply" to write the plugin'],
+    ['saved; run "skllz apply" to place the skills'],
   );
 });
 

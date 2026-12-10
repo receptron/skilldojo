@@ -3,6 +3,7 @@ import { SkllzError } from "../errors.ts";
 import { loadConfig, saveConfig } from "../io/config-store.ts";
 import { output, type Command } from "./context.ts";
 import { locked } from "./locked.ts";
+import { APPLY_NOTE } from "../core/notes.ts";
 
 const switchTo =
   (enabled: boolean): Command =>
@@ -17,10 +18,7 @@ const switchTo =
       return next.value;
     }, start);
     await saveConfig(context.home, config);
-    return output({ switched: args, enabled }, [
-      `${verb}: ${args.join(", ")}`,
-      'run "skllz apply" to write the plugin',
-    ]);
+    return output({ switched: args, enabled }, [`${verb}: ${args.join(", ")}`, APPLY_NOTE]);
   };
 
 export const on = locked(switchTo(true));

@@ -126,7 +126,7 @@ skllz can supply files and skills, so for those a missing required entry stops `
 | list | required, missing | optional, missing |
 |---|---|---|
 | `files` | error: `apply` stops, naming skill and path | warning; the entry is skipped |
-| `skills` | pulled in (below); error if the skill does not exist in the source | warning if the skill is off or does not exist |
+| `skills` | pulled in (below); error if the skill does not exist in the source | warning if the skill does not exist, or is off while no skill that is on is written under its name |
 | `plugins` | warning naming `source` | note |
 | `commands` | warning | note |
 | `mentions` | (no `required` field) a missing path is ignored by `apply` and `status`, never copied, and an error only for [`deps check`](#drift-check-skllz-deps-check-skill-folder). A path that breaks the path rules still makes the manifest malformed | |
