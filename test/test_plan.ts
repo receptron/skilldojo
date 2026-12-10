@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { EntryFacts, Facts } from "../src/core/facts.ts";
 import { appliedRecord, appliedSchema, outputState } from "../src/core/output.ts";
 import { buildPlan } from "../src/core/plan.ts";
+import type { Layout } from "../src/core/layout.ts";
 import { PLUGIN_ROOT_PREFIX, references } from "../src/core/references.ts";
 import type { ScannedSkill } from "../src/core/scanned.ts";
 import { configWith, source } from "./helpers.ts";
@@ -23,18 +24,62 @@ test("only enabled skills of enabled sources are copied, under their output name
     b: source({ enabled: false, skills: { z: { enabled: true } } }),
   });
   const plan = buildPlan(config, [scanned("a", "x"), scanned("a", "y"), scanned("b", "z")]);
-  assert.deepEqual(plan.copies, [{ source: "a", skill: "x", dir: "skills/x", hash: "h-x", to: "ax", pulledBy: [] }]);
+  assert.deepEqual(plan.copies, [
+    { source: "a", skill: "x", dir: "skills/x", hash: "h-x", to: "ax", pulledBy: [], via: "link" },
+  ]);
   assert.deepEqual(plan.collisions, []);
 });
 
-test("two skills with one output name are a collision", () => {
+test("two skills with one output name are both renamed <source>-<skill>", () => {
   const config = configWith({
     a: source({ skills: { x: { enabled: true } } }),
-    b: source({ skills: { x: { enabled: true } } }),
+    b: source({ skills: { X: { enabled: true } } }),
   });
-  assert.deepEqual(buildPlan(config, [scanned("a", "x"), scanned("b", "x")]).collisions, [
-    { to: "x", from: ["a/x", "b/x"] },
+  const plan = buildPlan(config, [scanned("a", "x"), scanned("b", "X")]);
+  assert.deepEqual(plan.collisions, []);
+  assert.deepEqual(
+    plan.copies.map((copy) => copy.to),
+    ["a-x", "b-X"],
+  );
+  assert.deepEqual(plan.renamed, [
+    { key: "a/x", from: "x", to: "a-x" },
+    { key: "b/X", from: "X", to: "b-X" },
   ]);
+});
+
+test("names given with rename are kept; a clash between two of them still stops", () => {
+  const config = configWith({
+    a: source({ skills: { x: { enabled: true, as: "same" } } }),
+    b: source({ skills: { y: { enabled: true, as: "same" } } }),
+    c: source({ skills: { same: { enabled: true } } }),
+  });
+  const plan = buildPlan(config, [scanned("a", "x"), scanned("b", "y"), scanned("c", "same")]);
+  assert.deepEqual(plan.renamed, [{ key: "c/same", from: "same", to: "c-same" }]);
+  assert.deepEqual(plan.collisions, [{ to: "same", from: ["a/x", "b/y"] }]);
+});
+
+test("a linked skill whose name is already in the skills folder is renamed; a plugin skill is not", () => {
+  const config = configWith({ a: source({ skills: { mine: { enabled: true }, deep: { enabled: true } } }) });
+  const taken = new Set(["mine", "deep"]);
+  const facts: Facts = { entries: new Map(), commands: new Set(), taken };
+  const plan = buildPlan(config, [scanned("a", "mine"), scanned("a", "deep", "${CLAUDE_PLUGIN_ROOT}/x.md")], facts);
+  assert.deepEqual(
+    plan.copies.map((copy) => [copy.to, copy.via]),
+    [
+      ["a-mine", "link"],
+      ["deep", "plugin"],
+    ],
+  );
+});
+
+test("the plugin layout puts every skill in the plugin", () => {
+  const base = configWith({ a: source({ skills: { x: { enabled: true } } }) });
+  const layout: Layout = "plugin";
+  const config = { ...base, plugin: { ...base.plugin, layout } };
+  assert.deepEqual(
+    buildPlan(config, [scanned("a", "x")]).copies.map((copy) => copy.via),
+    ["plugin"],
+  );
 });
 
 test("a rename resolves the collision", () => {
@@ -168,13 +213,13 @@ test("an empty folder entry is a folder in the plan, and conflicts with a file o
   assert.equal(plan.conflicts.length, 1);
 });
 
-test("skills that differ only in case collide", () => {
+test("names given with rename that differ only in case collide", () => {
   const config = configWith({
-    a: source({ skills: { review: { enabled: true } } }),
-    b: source({ skills: { Review: { enabled: true } } }),
+    a: source({ skills: { x: { enabled: true, as: "review" } } }),
+    b: source({ skills: { y: { enabled: true, as: "Review" } } }),
   });
-  assert.deepEqual(buildPlan(config, [scanned("a", "review"), scanned("b", "Review")]).collisions, [
-    { to: "review", from: ["a/review", "b/Review"] },
+  assert.deepEqual(buildPlan(config, [scanned("a", "x"), scanned("b", "y")]).collisions, [
+    { to: "review", from: ["a/x", "b/y"] },
   ]);
 });
 

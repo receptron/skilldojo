@@ -37,7 +37,11 @@ before(() => {
   put(market, "plugins/fd/skills/fd/SKILL.md", "Use ${CLAUDE_PLUGIN_ROOT}/docs/fd.md\n");
   put(market, "plugins/fd/skills/fd/skill-deps.json", deps({ files: [{ path: "docs/fd.md" }] }));
   put(market, "plugins/fd/docs/fd.md", "the plugin's\n");
-  put(home, ".skllz/config.json", JSON.stringify({ version: 1, plugin: { name: "mine", outDir }, sources: {} }));
+  put(
+    home,
+    ".skllz/config.json",
+    JSON.stringify({ version: 1, plugin: { name: "mine", outDir, layout: "plugin" }, sources: {} }),
+  );
 });
 
 after(() => rmSync(root, { recursive: true, force: true }));

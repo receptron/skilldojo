@@ -320,7 +320,7 @@ test("applying from the view writes the plugin, and refuses if the configuration
   writeFileSync(path.join(folder, "skills", "s1", "SKILL.md"), "# s1\n");
   const config: Config = {
     version: 1,
-    plugin: { name: "mine", outDir },
+    plugin: { name: "mine", outDir, layout: "plugin" },
     sources: {
       loc: source({ kind: "path", location: folder, skills: { s1: { enabled: true } }, lastScan: { s1: "h" } }),
     },

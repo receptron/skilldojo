@@ -14,6 +14,7 @@ import { SkllzError, errorMessage } from "../errors.ts";
 import { listInstalledPlugins, switchArgs, switchPlugin } from "../io/claude.ts";
 import { loadConfig } from "../io/config-store.ts";
 import { gatherElsewhere } from "../io/loaded.ts";
+import { linkedNames } from "../io/links.ts";
 import { withLock } from "../io/lock.ts";
 import { loadSwitched, saveSwitched } from "../io/switched-store.ts";
 import { output, type Command, type CommandOutput, type Context } from "./context.ts";
@@ -21,7 +22,8 @@ import { currentPlan } from "./plan.ts";
 
 const view: Command = async (context) => {
   const config = await loadConfig(context.home);
-  const [plan, seen] = await Promise.all([currentPlan(context.home, config), gatherElsewhere()]);
+  const ours = await linkedNames(context.home);
+  const [plan, seen] = await Promise.all([currentPlan(context.home, config), gatherElsewhere(ours)]);
   const shared = sharedNames(plan.copies, seen.elsewhere);
   const lines = elsewhereLines(seen.elsewhere);
   return output(

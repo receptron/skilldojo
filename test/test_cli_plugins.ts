@@ -70,7 +70,11 @@ before(() => {
     { id: "cc-plugin-easel@builtin", enabled: false, scope: "user" },
   ];
   fakeClaude(bin, JSON.stringify(listed));
-  const config = { version: 1, plugin: { name: "mine", outDir: path.join(skillsRoot, "mine") }, sources: {} };
+  const config = {
+    version: 1,
+    plugin: { name: "mine", outDir: path.join(skillsRoot, "mine"), layout: "plugin" },
+    sources: {},
+  };
   put(path.join(home, ".skllz", "config.json"), JSON.stringify(config));
 });
 
@@ -182,7 +186,7 @@ test("with nothing shared, status prints what it printed before and never runs c
   const outDir = path.join(quiet, "out", "mine");
   put(
     path.join(quietHome, ".skllz", "config.json"),
-    JSON.stringify({ version: 1, plugin: { name: "mine", outDir }, sources: {} }),
+    JSON.stringify({ version: 1, plugin: { name: "mine", outDir, layout: "plugin" }, sources: {} }),
   );
   const { skllz } = cliIn(quietHome, { PATH: spy });
   assert.equal((await skllz("add", path.join(quiet, "src"), "--name", "q")).code, 0);

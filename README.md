@@ -1,15 +1,15 @@
 # skllz
 
-**Pick the skills you want from many repositories and Claude Code plugins, switch them on and off one at a time, keep following upstream, and assemble the result into one plugin of your own.**
+**Pick the skills you want from many repositories and Claude Code plugins, switch them on and off one at a time, keep following upstream, and place the result in `~/.claude/skills`, next to your own.**
 
 ```sh
 npx skllz add https://github.com/receptron/centaur   # clone a source; every skill starts on
 npx skllz off centaur                                # the whole source off...
 npx skllz on centaur/ui-review centaur/issue-draft   # ...then only the two you want
-npx skllz apply                                      # write ~/.claude/skills/my-skills/
+npx skllz apply                                      # link them into ~/.claude/skills/
 ```
 
-The next Claude Code session loads exactly those two skills, as the plugin `my-skills@skills-dir`. Requires Node 24 or later and git.
+The next Claude Code session loads exactly those two skills, under their own names. A skill that reads files through `${CLAUDE_PLUGIN_ROOT}` goes into a plugin of your own instead, `my-skills@skills-dir`. Requires Node 24 or later and git.
 
 For a walkthrough with real repositories, and a comparison with Claude Code plugins and Vercel's `skills`, read the [guide](docs/guide.md).
 
@@ -51,16 +51,16 @@ That solves "I only want three skills from that repository", across agents. What
 
 ### What skllz does about it
 
-skllz keeps **every source whole**, and builds **one plugin of your own** from the parts you switch on.
+skllz keeps **every source whole**, and puts the parts you switch on into `~/.claude/skills`.
 
 1. **Sources are cloned whole.** `skllz add <git-url|path>` clones the repository into `~/.skllz/sources/<name>/` (a local folder is read in place). Nothing is picked apart at this stage, so a later step can still see the files a skill depends on.
 2. **One tree, two levels of switches.** `skllz list` shows every source and every skill in it. `skllz off <source>` drops a whole source but remembers your per-skill choices, so `skllz on <source>` brings them back. `skllz on <source>/<skill>` switches one skill.
 3. **Following upstream is visible.** `skllz update` runs `git pull` and reports, per source, which skills **appeared**, **disappeared** or **changed**. A skill that appears upstream starts **off**: an update never silently changes what your sessions load. (Set `"newSkills": "on"` on a source you trust to follow it fully.)
-4. **The output is an ordinary plugin.** `skllz apply` copies the skills that are on into `~/.claude/skills/<name>/` with a `.claude-plugin/plugin.json`. `claude plugin init --help` describes this folder as one Claude Code "auto-loads next session as `<name>@skills-dir`"; skllz writes the same layout, so nothing has to be installed. Your skills appear as `<name>:<skill>`, one namespace for everything you chose.
-5. **Conflicts are caught before they load.** Two skills that would end up with the same name stop `apply` and are named, until you turn one off or give one another name (`skllz rename`).
+4. **Skills are linked in place.** `skllz apply` puts a symbolic link for each skill that is on into `~/.claude/skills/`, pointing into its source, so it loads under its own name next to the skills you keep there yourself, and a `skllz update` or an edit in a local folder shows in the next session. A skill that reads files through `${CLAUDE_PLUGIN_ROOT}` needs a plugin around it: those are copied into `~/.claude/skills/<name>/` with a `.claude-plugin/plugin.json`, a folder Claude Code "auto-loads next session as `<name>@skills-dir`" (`claude plugin init --help`), and appear as `<name>:<skill>`. Set `"layout": "plugin"` to put every skill there.
+5. **A name is changed only when it clashes.** When two skills that are on, or a skill and a folder already in `~/.claude/skills`, want the same name, `apply` writes each skill as `<source>-<skill>` and says so. A name you give with `skllz rename` is kept as it is.
 6. **Dependencies travel with the skill.** A `skill-deps.json` next to a `SKILL.md` (or an entry in the configuration, for a source that does not ship one) names the plugin files, other skills, plugins and commands the skill needs. `apply` copies those files to the same path inside your plugin, so `${CLAUDE_PLUGIN_ROOT}/...` still resolves; pulls in a required skill you left off; and reports missing plugins and commands. A missing required file stops `apply` before anything is written. Every `${CLAUDE_PLUGIN_ROOT}` path a skill refers to that no manifest covers is listed. The format: [docs/spec/skill-deps.md](docs/spec/skill-deps.md).
 
-One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz keeps the clones in `~/.skllz/sources/` and writes the plugin folder. Every command prints `--json` on request, so the full-screen view and a future desktop app drive the very same logic as the CLI.
+One file, `~/.skllz/config.json`, holds every choice you make; besides it skllz keeps the clones in `~/.skllz/sources/` and the record of the links it made in `~/.skllz/links.json`, and writes the links and the plugin folder. Every command prints `--json` on request, so the full-screen view and a future desktop app drive the very same logic as the CLI.
 
 ## Commands
 
@@ -95,7 +95,7 @@ skllz looks for `<name>/SKILL.md` under `skills/`, then `.claude/skills/`, then 
 ```json
 {
   "version": 1,
-  "plugin": { "name": "my-skills", "outDir": "~/.claude/skills/my-skills" },
+  "plugin": { "name": "my-skills", "outDir": "~/.claude/skills/my-skills", "layout": "links" },
   "sources": {
     "centaur": {
       "kind": "git",
@@ -116,11 +116,12 @@ skllz looks for `<name>/SKILL.md` under `skills/`, then `.claude/skills/`, then 
 }
 ```
 
-Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and where it is written. `dependencies` is optional: an entry there replaces the skill's own `skill-deps.json` entirely.
+Edit `plugin.name` and `plugin.outDir` by hand to choose the plugin's name and where it is written; the links go into the folder that holds `outDir`. `plugin.layout` is `links` (the default) or `plugin`, which copies every skill into the plugin. `dependencies` is optional: an entry there replaces the skill's own `skill-deps.json` entirely.
 
 ## Safety
 
-- `apply` writes only `plugin.outDir` and two hidden working folders next to it (`.<name>.skllz-staging`, `.<name>.skllz-previous`). It refuses to replace or delete any of these unless it carries the `.skllz-output.json` marker skllz writes into its own folders. A symbolic link at any of these paths, even one pointing at a skllz folder, is left alone and stops `apply`. Every removal and move goes through one check made immediately before it; skllz assumes no other program changes these folders while `apply` runs.
+- `apply` removes only the links it recorded in `~/.skllz/links.json`, and only while each still points where skllz made it point; a folder or link you put in `~/.claude/skills` is never replaced, and a skllz skill that wants its name is written as `<source>-<skill>` instead.
+- For the plugin, `apply` writes only `plugin.outDir` and two hidden working folders next to it (`.<name>.skllz-staging`, `.<name>.skllz-previous`). It refuses to replace or delete any of these unless it carries the `.skllz-output.json` marker skllz writes into its own folders. A symbolic link at any of these paths, even one pointing at a skllz folder, is left alone and stops `apply`. Every removal and move goes through one check made immediately before it; skllz assumes no other program changes these folders while `apply` runs.
 - The plugin is built in the staging folder and swapped in at the end, so a failed `apply` leaves the previous plugin in place; an `apply` killed half-way is repaired by the next one. `--dry-run` changes nothing, and only reports such leftovers.
 - Commands that write take a lock in `~/.skllz/`, so two runs at once cannot overwrite each other's changes.
 - If the output folder resolves into a git repository (a common setup: `~/.claude/skills` symlinked into a dotfiles repository), `apply` warns that its files will show up there as untracked.

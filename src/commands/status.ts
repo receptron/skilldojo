@@ -5,10 +5,15 @@ import { loadConfig } from "../io/config-store.ts";
 import { withLock } from "../io/lock.ts";
 import { readOwner } from "../io/owned.ts";
 import { gatherStandalone } from "../io/loaded.ts";
+import { linkedNames, loadLinks } from "../io/links.ts";
+import { linksCurrent, type Link } from "../core/layout.ts";
+import type { OutputState } from "../core/output.ts";
+import type { OutputOwner } from "../io/owned.ts";
+import type { Config } from "../core/config.ts";
 import { configPath, outputDir } from "../io/paths.ts";
 import { output, type Command } from "./context.ts";
 import type { ApplyPlan } from "../core/plan.ts";
-import { currentPlan, planWarnings } from "./plan.ts";
+import { currentPlan, linksDir, planWarnings, pluginCopies, wantedLinks } from "./plan.ts";
 
 const STATE_TEXT = {
   "not-applied": "not written yet",
@@ -23,16 +28,41 @@ const skillsOnLine = (plan: ApplyPlan): string => {
   return `skills on: ${plan.copies.length}${pulledText}${filesText}`;
 };
 
+const pluginState = (owner: OutputOwner, config: Config, plan: ApplyPlan): OutputState => {
+  const copies = pluginCopies(plan);
+  if (copies.length === 0) return owner.kind === "ours" ? "stale" : "current";
+  return outputState(owner.kind === "ours" ? owner.applied : null, config.plugin.name, { ...plan, copies });
+};
+
+const linkState = (wanted: readonly Link[], recorded: readonly Link[]): OutputState => {
+  if (linksCurrent(wanted, recorded)) return "current";
+  return recorded.length === 0 ? "not-applied" : "stale";
+};
+
+const combined = (states: readonly OutputState[], wrote: boolean): OutputState => {
+  if (states.every((state) => state === "current")) return "current";
+  return wrote ? "stale" : "not-applied";
+};
+
+const stateOf = async (home: string, config: Config, plan: ApplyPlan, owner: OutputOwner) => {
+  if (owner.kind === "foreign" && pluginCopies(plan).length > 0) return "foreign";
+  const recorded = await loadLinks(home);
+  const wrote = owner.kind === "ours" || recorded.length > 0;
+  return combined([pluginState(owner, config, plan), linkState(wantedLinks(home, config, plan), recorded)], wrote);
+};
+
+const linkLine = (config: Config, plan: ApplyPlan): string[] =>
+  config.plugin.layout === "links"
+    ? [`links: ${plan.copies.length - pluginCopies(plan).length} skill(s) in ${linksDir(config)}`]
+    : [];
+
 const statusLocked: Command = async (context) => {
   const config = await loadConfig(context.home);
   const plan = await currentPlan(context.home, config);
   const outDir = outputDir(config.plugin.outDir);
   const owner = await readOwner(outDir);
-  const seen = await gatherStandalone();
-  const state =
-    owner.kind === "foreign"
-      ? "foreign"
-      : outputState(owner.kind === "ours" ? owner.applied : null, config.plugin.name, plan);
+  const seen = await gatherStandalone(await linkedNames(context.home));
+  const state = await stateOf(context.home, config, plan, owner);
   const sources = buildTree(config).map(({ name, kind, state: sourceState, enabledCount, skills }) => ({
     name,
     kind,
@@ -43,6 +73,7 @@ const statusLocked: Command = async (context) => {
   const lines = [
     `config: ${configPath(context.home)}`,
     `plugin: ${config.plugin.name} -> ${outDir} (${state === "foreign" ? "folder exists and is not skllz's" : STATE_TEXT[state]})`,
+    ...linkLine(config, plan),
     skillsOnLine(plan),
     ...sources.map(
       (source) => `  ${source.name}: ${source.on}/${source.total} on${source.state === "off" ? " (source off)" : ""}`,

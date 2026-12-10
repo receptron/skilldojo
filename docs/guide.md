@@ -42,7 +42,7 @@ added vercel: 9 skill(s), all on (git https://github.com/vercel-labs/agent-skill
 run "skllz apply" to write the plugin
 
 $ npx skllz add https://github.com/receptron/centaur
-added centaur: 29 skill(s), all on (git https://github.com/receptron/centaur)
+added centaur: 33 skill(s), all on (git https://github.com/receptron/centaur)
 run "skllz apply" to write the plugin
 ```
 
@@ -82,7 +82,7 @@ $ npx skllz list
   [x] docx
   [x] pdf
   [x] xlsx
-[-] centaur  2/29 on  (git https://github.com/receptron/centaur)
+[-] centaur  2/33 on  (git https://github.com/receptron/centaur)
   [x] issue-draft
   [x] ui-review
 [x] frontend-design  1/1 on  (git https://github.com/anthropics/claude-plugins-official)
@@ -93,20 +93,21 @@ $ npx skllz list
 
 `[x]` on, `[ ]` off, `[-]` some on. Nothing on disk has changed yet: `on` and `off` only edit `~/.skllz/config.json`.
 
-The same choices can be made on one screen with `npx skllz tui`: the tree of sources and skills, with `●` on, `○` off, `◐` partly on and `+` pulled in because a skill that is on needs it (`<- needed by ...`, as `list` shows it). Arrow keys (or `j`/`k`) move, right and left open and close a source, space switches the line under the cursor by the same rules as `on` / `off`, `s` saves, `a` saves and shows what `apply --dry-run` would write (with its warnings, or why it would stop) and `y` there writes the plugin, and `q` quits (asking once if something is unsaved); Ctrl-C quits at once without saving. Every name clash `apply` would stop on is marked, pulled-in skills included; the view works it out the way `apply` does, from every source read once when it opens. Apart from `a` then `y`, it only edits `~/.skllz/config.json`, and it refuses to save or apply over changes another `skllz` made while it was open.
+The same choices can be made on one screen with `npx skllz tui`: the tree of sources and skills, with `●` on, `○` off, `◐` partly on and `+` pulled in because a skill that is on needs it (`<- needed by ...`, as `list` shows it). Arrow keys (or `j`/`k`) move, right and left open and close a source, space switches the line under the cursor by the same rules as `on` / `off`, `s` saves, `a` saves and shows what `apply --dry-run` would write (with its warnings, or why it would stop) and `y` there writes it, and `q` quits (asking once if something is unsaved); Ctrl-C quits at once without saving. A skill that will be written under another name shows it (`-> name`), whether you gave it with `rename` or skllz gives it because of a clash; a clash `apply` would stop on is marked, pulled-in skills included. The view works these out the way `apply` does, from every source read once when it opens. Apart from `a` then `y`, it only edits `~/.skllz/config.json`, and it refuses to save or apply over changes another `skllz` made while it was open.
 
 ### 3. Look before writing
 
 ```console
 $ npx skllz apply --dry-run
-would write 7 skill(s) to ~/.claude/skills/my-skills
+would link 6 skill(s) into ~/.claude/skills
   docx  <- anthropic/docx
   frontend-design  <- frontend-design/frontend-design
   issue-draft  <- centaur/issue-draft
   pdf  <- anthropic/pdf
   react-best-practices  <- vercel/react-best-practices
-  ui-review  <- centaur/ui-review
   xlsx  <- anthropic/xlsx
+would write 1 skill(s) to ~/.claude/skills/my-skills
+  ui-review  <- centaur/ui-review
 warning: ui-review refers to plugin files that are not copied: ${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md
 ```
 
@@ -116,22 +117,31 @@ The warning is explained in [Skills that need files from their plugin](#skills-t
 
 ```console
 $ npx skllz apply
-wrote 7 skill(s) to ~/.claude/skills/my-skills
+linked 6 skill(s) into ~/.claude/skills
+wrote 1 skill(s) to ~/.claude/skills/my-skills
 Claude Code loads it in the next session as my-skills@skills-dir
 warning: ui-review refers to plugin files that are not copied: ${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md
 ```
 
-The result is an ordinary plugin folder:
+Each skill is a symbolic link straight into its source, next to the skills you put in `~/.claude/skills` yourself. Only `ui-review` went into a plugin, because its `SKILL.md` reads files through `${CLAUDE_PLUGIN_ROOT}`, which only a plugin has:
 
 ```
-~/.claude/skills/my-skills/
-  .claude-plugin/plugin.json
-  .skllz-output.json          # what was applied; marks the folder as skllz's
-  skills/
-    docx/  frontend-design/  issue-draft/  pdf/  react-best-practices/  ui-review/  xlsx/
+~/.claude/skills/
+  docx -> ~/.skllz/sources/anthropic/skills/docx
+  frontend-design -> ~/.skllz/sources/frontend-design/plugins/frontend-design/skills/frontend-design
+  issue-draft -> ~/.skllz/sources/centaur/skills/issue-draft
+  pdf -> ~/.skllz/sources/anthropic/skills/pdf
+  react-best-practices -> ~/.skllz/sources/vercel/skills/react-best-practices
+  xlsx -> ~/.skllz/sources/anthropic/skills/xlsx
+  my-skills/
+    .claude-plugin/plugin.json
+    .skllz-output.json          # what was applied; marks the folder as skllz's
+    skills/ui-review/
 ```
 
-In the next session the skills appear as `my-skills:pdf`, `my-skills:ui-review` and so on: the handful you picked, in one namespace, instead of every skill of four sources. The slash menu also finds them by the bare skill name. A skill whose `SKILL.md` says `disable-model-invocation: true` is only run when you type it, so Claude does not list it among the skills it may call.
+In the next session the linked skills appear under their own names (`/pdf`, `/issue-draft`), and `ui-review` as `my-skills:ui-review`. A skill whose `SKILL.md` says `disable-model-invocation: true` is only run when you type it, so Claude does not list it among the skills it may call.
+
+A link shows the source as it is now. Editing a skill in a local folder source takes effect in the next session without `apply`, and so does `skllz update` pulling a git source. skllz records the links it made in `~/.skllz/links.json` and only ever removes those. To put every skill into the plugin instead, as copies that change only on `apply`, set `"layout": "plugin"` in the configuration.
 
 ### 5. Check
 
@@ -139,29 +149,38 @@ In the next session the skills appear as `my-skills:pdf`, `my-skills:ui-review` 
 $ npx skllz status
 config: ~/.skllz/config.json
 plugin: my-skills -> ~/.claude/skills/my-skills (up to date)
+links: 6 skill(s) in ~/.claude/skills
 skills on: 7
   anthropic: 3/19 on
-  centaur: 2/29 on
+  centaur: 2/33 on
   frontend-design: 1/1 on
   vercel: 1/9 on
 warning: 1 skill(s) refer to plugin files that are not copied; "skllz apply --dry-run" lists them
 ```
 
-`up to date` means the last `apply` wrote exactly what the configuration selects now, from the same content: skllz compares the record it keeps in `.skllz-output.json` with the current selection and the hashes of the selected skills in the sources. It does not re-read the copied files, so an edit made by hand inside the plugin folder does not show here (and is replaced by the next `apply`). After an `on`, an `off`, or an upstream change to a skill that is on, it says `behind the config: run "skllz apply"`.
+`up to date` means the last `apply` wrote exactly what the configuration selects now: the links recorded in `~/.skllz/links.json` are the ones the selection asks for, and for the plugin skllz compares the record it keeps in `.skllz-output.json` with the current selection and the hashes of the selected skills in the sources. It does not re-read the copied files, so an edit made by hand inside the plugin folder does not show here (and is replaced by the next `apply`). After an `on`, an `off`, or an upstream change to a skill that is on, it says `behind the config: run "skllz apply"`.
 
 ## Two skills with one name
 
-`frontend-design` exists in anthropics/skills and, as a plugin of its own, in anthropics/claude-plugins-official. With both on, `apply` stops before writing anything:
+`frontend-design` exists in anthropics/skills and, as a plugin of its own, in anthropics/claude-plugins-official. A skill keeps its own name unless another one takes it; with both on, `apply` writes each as `<source>-<skill>` and says so:
 
 ```console
+$ npx skllz on anthropic/frontend-design
 $ npx skllz apply
-skllz: two skills would share a name: frontend-design (anthropic/frontend-design, frontend-design/frontend-design). Turn one off, or give one another name with "skllz rename <source>/<skill> <new-name>"
+linked 7 skill(s) into ~/.claude/skills
+wrote 1 skill(s) to ~/.claude/skills/my-skills
+Claude Code loads it in the next session as my-skills@skills-dir
+warning: ui-review refers to plugin files that are not copied: ${CLAUDE_PLUGIN_ROOT}/docs/ui-design.md
+note: anthropic/frontend-design is written as anthropic-frontend-design: frontend-design is already taken
+note: frontend-design/frontend-design is written as frontend-design-frontend-design: frontend-design is already taken
 ```
 
-Two ways out:
+Both are renamed, so the result does not depend on which source was added first. The same happens when a folder you put in `~/.claude/skills` yourself already has the name: your folder stays, and skllz's link takes `<source>-<skill>`.
 
-- **Keep one.** `npx skllz off anthropic/frontend-design`. (In the walkthrough this happened on its own, because the whole `anthropic` source was switched off first.)
-- **Keep both under different names.** `npx skllz rename anthropic/frontend-design frontend-design-anthropic`. This records `"as": "frontend-design-anthropic"` on that skill in `~/.skllz/config.json`, and `apply` then writes it as `skills/frontend-design-anthropic/`. A name that a skill that is on is already written under is refused; `--reset` in place of the new name gives the skill its own name back.
+To choose the names yourself:
+
+- **Keep one.** `npx skllz off anthropic/frontend-design`, and the other gets its own name back on the next `apply`.
+- **Name them.** `npx skllz rename anthropic/frontend-design frontend-design-anthropic`. This records `"as": "frontend-design-anthropic"` on that skill in `~/.skllz/config.json`. A name given this way is never changed by skllz; two skills given the same name stop `apply` until one is changed. A name that a skill that is on is already written under is refused; `--reset` in place of the new name gives the skill its own name back.
 
 Installing both plugins through Claude Code would have loaded both, as `anthropic:frontend-design`-style names from two plugins; installing both with `skills` would have let the second overwrite the first.
 
@@ -292,7 +311,7 @@ note: run "skllz apply" to write the plugin
 note: the copies "npx skills" installed still load; remove them with: npx skills remove -g pdf xlsx
 ```
 
-skllz does not remove what `skills` installed. Until you run the printed command, the session loads `pdf` from `~/.claude/skills/pdf` and `my-skills:pdf` from the plugin. The command removes only those folders and their lock entries; the plugin skllz writes stays.
+skllz does not remove what `skills` installed. While Vercel's `~/.claude/skills/pdf` is there, `apply` links skllz's copy as `skills-pdf` (the name is taken), so the session has both. The printed command removes only Vercel's folders and their lock entries; the next `apply` then gives the link its own name, `pdf`.
 
 Skills from npm packages or from a website (`sourceType` other than `github`, `gitlab`, `git` or `local`), entries without a path, and a repository folder that is already a source are listed and skipped; for the last, skllz prints the `skllz on` command that switches the same skills on in the existing source.
 
@@ -304,22 +323,23 @@ Skills from npm packages or from a website (`sourceType` other than `github`, `g
 | Many sources at once | yes, one plugin each | yes | yes |
 | Turn a skill off and back on | no (whole plugin only) | remove, then add again | `off` / `on`, choices remembered |
 | Switch a whole source off, keep the picks | disable the plugin | no | `off <source>` / `on <source>` |
-| Namespace | `<plugin>:<skill>` per plugin | flat, next to your own skills | one: `<your-plugin>:<skill>` |
-| Same name from two sources | both load, under two plugin names | the second install overwrites the first; `--rename` | `apply` stops and names both; `skllz rename` |
+| Namespace | `<plugin>:<skill>` per plugin | flat, next to your own skills | flat, next to your own skills; `<your-plugin>:<skill>` for skills that need plugin files |
+| Same name from two sources | both load, under two plugin names | the second install overwrites the first; `--rename` | both written as `<source>-<skill>`, and reported; `skllz rename` |
 | New skill upstream | loads on the next plugin update | `update --discover` installs it | reported, starts off |
 | Files outside the skill folder | travel with the plugin | not installed | copied when a manifest declares them; the rest reported |
 | Hooks, agents, MCP, commands | yes | no | no |
 | Agents supported | Claude Code | Claude Code, Codex, Cursor, Gemini CLI and many more | Claude Code |
-| Where it writes | `~/.claude/plugins/` | `.agents/skills/` plus links in each agent's folder | `~/.claude/skills/<your-plugin>/` |
+| Where it writes | `~/.claude/plugins/` | `.agents/skills/` plus links in each agent's folder | links in `~/.claude/skills/`, plus `~/.claude/skills/<your-plugin>/` |
 
-The short version: plugins keep a skill and its files together but give you no choice inside them; `skills` gives you the choice and works across agents, but takes skills out of their plugin and puts them all in one flat folder; skllz keeps each source whole, gives you the choice with memory, and writes one plugin.
+The short version: plugins keep a skill and its files together but give you no choice inside them; `skills` gives you the choice and works across agents, but takes skills out of their plugin; skllz keeps each source whole, gives you the choice with memory, links what can stand alone and puts what needs its plugin files into a plugin of your own.
 
 ## Undoing everything
 
-skllz has no uninstall command yet. It touched two places, both shown by `skllz status`:
+skllz has no uninstall command yet. It touched three places, all shown by `skllz status`:
 
+- **the links**, on the `links:` line, listed in `~/.skllz/links.json`. Switch everything off and run `skllz apply` first: that removes every link it recorded, and the plugin folder too.
 - **the plugin folder**, on the `plugin:` line (`~/.claude/skills/my-skills` unless you changed `plugin.outDir`). If an `apply` was interrupted, there may also be `.my-skills.skllz-staging` or `.my-skills.skllz-previous` next to it. skllz owns each of these only if it is a real folder (not a symbolic link) holding `.skllz-output.json` as a regular file, the marker skllz writes into its own folders; remove only those, and look at anything else before touching it.
-- **`~/.skllz`** (or `SKLLZ_HOME` if you set it), on the `config:` line: the configuration, the clones, and the record of plugins skllz switched off. Run `skllz plugins restore` before removing it. A source added from a local folder was read in place and is not inside it.
+- **`~/.skllz`** (or `SKLLZ_HOME` if you set it), on the `config:` line: the configuration, the clones, the record of the links it made, and the record of plugins skllz switched off. Run `skllz plugins restore` before removing it. A source added from a local folder was read in place and is not inside it.
 
 With the default paths, this removes each of the three folders only when it carries the marker, and names any it leaves alone:
 

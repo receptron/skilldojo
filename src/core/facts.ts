@@ -2,7 +2,11 @@ import type { Selected } from "./closure.ts";
 
 export type DeclaredFile = { path: string; hash: string };
 export type EntryFacts = { present: false } | { present: true; files: DeclaredFile[] };
-export type Facts = { entries: ReadonlyMap<string, EntryFacts>; commands: ReadonlySet<string> };
+export type Facts = {
+  entries: ReadonlyMap<string, EntryFacts>;
+  commands: ReadonlySet<string>;
+  taken?: ReadonlySet<string>;
+};
 
 export type EntryRequest = { source: string; pluginRoot: string; path: string };
 

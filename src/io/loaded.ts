@@ -4,6 +4,7 @@ import { SKILL_FILE } from "../core/discover.ts";
 import type { InstalledPlugin } from "../core/installed.ts";
 import type { Elsewhere, InstalledWithSkills, Origin, SkillsDirPlugin, StandaloneSkill } from "../core/loaded.ts";
 import { isValidName } from "../core/names.ts";
+import { outputKey } from "../core/manifest.ts";
 import { listInstalledPlugins } from "./claude.ts";
 import { errorMessage } from "../errors.ts";
 import { pathExists } from "./files.ts";
@@ -64,8 +65,9 @@ const inspectEntry = async (dir: string, name: string): Promise<Found> => {
   return { ...NOTHING, standalone: [{ name, origin: await originOf(dir) }] };
 };
 
-export const scanSkillsRoot = async (root: string): Promise<Found> => {
-  const found = await Promise.all((await folderNames(root)).map((name) => inspect(root, name)));
+export const scanSkillsRoot = async (root: string, ignore: ReadonlySet<string> = new Set()): Promise<Found> => {
+  const names = (await folderNames(root)).filter((name) => !ignore.has(outputKey(name)));
+  const found = await Promise.all(names.map((name) => inspect(root, name)));
   return {
     standalone: found.flatMap((item) => item.standalone),
     skillsDirPlugins: found.flatMap((item) => item.skillsDirPlugins),
@@ -75,14 +77,14 @@ export const scanSkillsRoot = async (root: string): Promise<Found> => {
 
 export type Seen = { elsewhere: Elsewhere; warnings: string[] };
 
-export const gatherStandalone = async (): Promise<Seen> => {
+export const gatherStandalone = async (ignore: ReadonlySet<string> = new Set()): Promise<Seen> => {
   const skillsRoot = claudeSkillsRoot();
-  const { unreadable, ...found } = await scanSkillsRoot(skillsRoot);
+  const { unreadable, ...found } = await scanSkillsRoot(skillsRoot, ignore);
   return { elsewhere: { skillsRoot, installed: [], ...found }, warnings: unreadable };
 };
 
-export const gatherElsewhere = async (): Promise<Seen> => {
-  const [listed, standalone] = await Promise.all([listInstalledPlugins(), gatherStandalone()]);
+export const gatherElsewhere = async (ignore: ReadonlySet<string> = new Set()): Promise<Seen> => {
+  const [listed, standalone] = await Promise.all([listInstalledPlugins(), gatherStandalone(ignore)]);
   const installed = await withSkills(listed.ok ? listed.value : []);
   const warnings = [...(listed.ok ? [] : [listed.error]), ...standalone.warnings];
   return { elsewhere: { ...standalone.elsewhere, installed }, warnings };

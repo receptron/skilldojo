@@ -200,7 +200,7 @@ const scannedOf = (config: Config, manifests: Record<string, object> = {}): Scan
 const opened = (config: Config, scanned: ScannedSkill[]): string[] =>
   render({ ...initialState(config, scanned), open: Object.keys(config.sources) }, WIDE).map(plain);
 
-test("skills that are on and would be written under one name are marked with the other", () => {
+test("a skill whose name another skill takes is shown under the name it is written as", () => {
   const config = configWith({
     p: source({ skills: { dup: { enabled: true } }, lastScan: { dup: "1" } }),
     q: source({
@@ -209,19 +209,29 @@ test("skills that are on and would be written under one name are marked with the
     }),
   });
   const lines = opened(config, scannedOf(config));
-  assert.ok(lines.includes("    ● dup  ! same name as q/other"), lines.join("\n"));
-  assert.ok(lines.includes("    ● other -> DUP  ! same name as p/dup"));
+  assert.ok(lines.includes("    ● dup -> p-dup"), lines.join("\n"));
+  assert.ok(lines.includes("    ● other -> DUP"));
   assert.ok(lines.includes("    ○ off -> dup"));
 });
 
-test("a skill pulled in by another is shown with who needs it, and a clash with it is marked", () => {
+test("two names given with rename that clash are marked with the other", () => {
+  const config = configWith({
+    p: source({ skills: { one: { enabled: true, as: "same" } }, lastScan: { one: "1" } }),
+    q: source({ skills: { two: { enabled: true, as: "Same" } }, lastScan: { two: "2" } }),
+  });
+  const lines = opened(config, scannedOf(config));
+  assert.ok(lines.includes("    ● one -> same  ! same name as q/two"), lines.join("\n"));
+  assert.ok(lines.includes("    ● two -> Same  ! same name as p/one"));
+});
+
+test("a skill pulled in by another is shown with who needs it, and a clash with it renames both", () => {
   const config = configWith({
     a: source({ skills: { top: { enabled: true } }, lastScan: { top: "1", dep: "2" } }),
     b: source({ skills: { dep: { enabled: true } }, lastScan: { dep: "3" } }),
   });
   const lines = opened(config, scannedOf(config, { "a/top": { skills: [{ name: "dep" }] } }));
-  assert.ok(lines.includes("    + dep  <- needed by a/top  ! same name as b/dep"), lines.join("\n"));
-  assert.ok(lines.includes("    ● dep  ! same name as a/dep"));
+  assert.ok(lines.includes("    + dep -> a-dep  <- needed by a/top"), lines.join("\n"));
+  assert.ok(lines.includes("    ● dep -> b-dep"));
   assert.match(lines[0] ?? "", /2 skill\(s\) on, 1 pulled in/);
 });
 
@@ -317,6 +327,6 @@ test("a pulled-in skill found by the scan but not in the last recorded scan stil
     { source: "b" },
   ]);
   const lines = render(state, WIDE).map(plain);
-  assert.ok(lines.includes("    + dep  <- needed by a/top  ! same name as b/dep"), lines.join("\n"));
+  assert.ok(lines.includes("    + dep -> a-dep  <- needed by a/top"), lines.join("\n"));
   assert.equal(press(state, "bottom").cursor, 3);
 });

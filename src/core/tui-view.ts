@@ -3,7 +3,11 @@ import { own } from "./names.ts";
 import { buildPlan, type ApplyPlan } from "./plan.ts";
 import { skillKey, type ScannedSkill } from "./scanned.ts";
 
-export type TuiView = { pulled: ReadonlyMap<string, string[]>; shared: ReadonlyMap<string, string[]> };
+export type TuiView = {
+  pulled: ReadonlyMap<string, string[]>;
+  shared: ReadonlyMap<string, string[]>;
+  renamed: ReadonlyMap<string, string>;
+};
 
 const inEnabledSources = (config: Config, scanned: readonly ScannedSkill[]): ScannedSkill[] =>
   scanned.filter((item) => own(config.sources, item.source)?.enabled === true);
@@ -20,5 +24,9 @@ const sharedOf = (plan: ApplyPlan): Map<string, string[]> =>
 
 export const viewOf = (config: Config, scanned: readonly ScannedSkill[]): TuiView => {
   const plan = buildPlan(config, inEnabledSources(config, scanned));
-  return { pulled: pulledOf(plan), shared: sharedOf(plan) };
+  return {
+    pulled: pulledOf(plan),
+    shared: sharedOf(plan),
+    renamed: new Map(plan.renamed.map((item) => [item.key, item.to])),
+  };
 };

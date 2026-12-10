@@ -218,10 +218,10 @@ const skillMark = (skill: TreeSkill): string => {
   return skill.pulledBy === undefined ? STATE_MARK.off : PULLED_MARK;
 };
 
-const skillText = (skill: TreeSkill, shared: readonly string[]): string =>
+const skillText = (skill: TreeSkill, shared: readonly string[], renamed: string | undefined): string =>
   [
     `    ${skillMark(skill)} ${skill.name}`,
-    skill.as === undefined ? "" : ` -> ${skill.as}`,
+    (skill.as ?? renamed) === undefined ? "" : ` -> ${skill.as ?? renamed}`,
     skill.pulledBy === undefined || skill.enabled ? "" : `  <- needed by ${skill.pulledBy.join(", ")}`,
     shared.length === 0 ? "" : `  ! same name as ${shared.join(", ")}`,
   ].join("");
@@ -234,8 +234,9 @@ const rowText = (state: TuiState, drawn: Drawn, row: Row): string => {
   if (source === undefined) return "";
   if (row.skill === undefined) return sourceText(source, state.open.includes(source.name));
   const skill = source.skills.find((item) => item.name === row.skill);
-  const shared = drawn.view.shared.get(`${row.source}/${row.skill}`) ?? [];
-  return skill === undefined ? "" : skillText(skill, shared);
+  const key = `${row.source}/${row.skill}`;
+  const shared = drawn.view.shared.get(key) ?? [];
+  return skill === undefined ? "" : skillText(skill, shared, drawn.view.renamed.get(key));
 };
 
 const pulledOnly = (tree: readonly TreeSource[]): number =>
