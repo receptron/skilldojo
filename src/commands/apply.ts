@@ -97,8 +97,8 @@ const writePlugin = async (context: Context, prepared: PreparedApply): Promise<s
     if ((await readOwner(outDir)).kind === "ours") await removeOwned(outDir);
     return [];
   }
-  await writeOutput(outDir, config.plugin.name, { ...plan, copies }, rootOf(context.home, config));
-  return [`Claude Code loads it in the next session as ${config.plugin.name}@skills-dir`];
+  const installs = await writeOutput(outDir, config.plugin.name, { ...plan, copies }, rootOf(context.home, config));
+  return [`Claude Code loads it in the next session as ${config.plugin.name}@skills-dir`, ...installs];
 };
 
 const writeLinks = async (context: Context, prepared: PreparedApply): Promise<string[]> => {
