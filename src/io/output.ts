@@ -57,8 +57,9 @@ export const recoverOutput = async (outDir: string): Promise<string[]> => {
   if (current.kind === "foreign")
     throw new SkllzError(`${outDir} exists and was not written by skllz; refusing to replace it`);
   if (current.kind === "ours") {
+    const lines = await carryInstalls(previous, outDir);
     await removeOwned(previous);
-    return [];
+    return lines;
   }
   await moveOwned(previous, outDir);
   return [`restored ${outDir} from an apply that was interrupted`];

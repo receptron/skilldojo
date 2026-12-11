@@ -1,9 +1,26 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { installLines, planInstalls, type FoundInstall, type NextFolder } from "../src/core/installs.ts";
+import {
+  carryFailedLine,
+  installLines,
+  planInstalls,
+  type FoundInstall,
+  type NextFolder,
+} from "../src/core/installs.ts";
+import { carryInstalls } from "../src/io/installs.ts";
 import { cliIn } from "./cli-harness.ts";
 
 const next = (fingerprint: string | null, installed = false): NextFolder => ({ fingerprint, installed });
@@ -126,4 +143,72 @@ test("apply drops an install whose folder left the plugin, and keeps the others"
   assert.ok(!existsSync(path.join(outDir, "tools", "other")));
   assert.ok(existsSync(installed("tools/gepa")));
   assert.doesNotMatch(applied.stdout, /tools\/other/);
+});
+
+test("a failed carry names its folder", () => {
+  assert.equal(
+    carryFailedLine("tools/a", "EACCES"),
+    "tools/a: could not keep its installed dependencies (EACCES); install them again",
+  );
+  assert.equal(
+    carryFailedLine("", "EXDEV"),
+    "the plugin folder: could not keep its installed dependencies (EXDEV); install them again",
+  );
+});
+
+const twin = (name: string) => {
+  const base = path.join(root, name);
+  const pkg = '{"dependencies":{"dep":"1"}}\n';
+  ["previous", "next"].forEach((side) => {
+    put(base, `${side}/tools/a/package.json`, pkg);
+    put(base, `${side}/tools/b/package.json`, pkg);
+  });
+  put(base, "previous/tools/a/node_modules/dep/index.js", "a\n");
+  put(base, "previous/tools/b/node_modules/dep/index.js", "b\n");
+  return { previous: path.join(base, "previous"), next: path.join(base, "next") };
+};
+
+const cannotLockFolders = process.platform === "win32" || process.getuid?.() === 0;
+
+test("one install that cannot be moved does not stop the others", { skip: cannotLockFolders }, async () => {
+  const { previous, next } = twin("partial");
+  chmodSync(path.join(next, "tools", "b"), 0o555);
+  try {
+    const lines = await carryInstalls(previous, next);
+    assert.ok(existsSync(path.join(next, "tools", "a", "node_modules", "dep", "index.js")));
+    assert.ok(!existsSync(path.join(next, "tools", "b", "node_modules")));
+    assert.equal(lines[0], "kept the installed dependencies in tools/a");
+    assert.match(lines[1] ?? "", /^tools\/b: could not keep its installed dependencies \(.+\); install them again$/);
+    assert.equal(lines.length, 2);
+  } finally {
+    chmodSync(path.join(next, "tools", "b"), 0o755);
+  }
+});
+
+test("a node_modules that is a symbolic link is carried as the link", async (t) => {
+  const { previous, next } = twin("linked");
+  const elsewhere = path.join(root, "linked", "store");
+  put(elsewhere, "dep/index.js", "stored\n");
+  rmSync(path.join(previous, "tools", "a", "node_modules"), { recursive: true });
+  try {
+    symlinkSync(elsewhere, path.join(previous, "tools", "a", "node_modules"), "junction");
+  } catch {
+    t.skip("cannot create a symbolic link here");
+    return;
+  }
+  const lines = await carryInstalls(previous, next);
+  assert.ok(lstatSync(path.join(next, "tools", "a", "node_modules")).isSymbolicLink());
+  assert.ok(existsSync(path.join(next, "tools", "a", "node_modules", "dep", "index.js")));
+  assert.deepEqual(lines, ["kept the installed dependencies in tools/a", "kept the installed dependencies in tools/b"]);
+});
+
+test("an apply interrupted after the swap keeps the installs on the next run", async () => {
+  install("tools/gepa");
+  const previous = path.join(path.dirname(outDir), `.${path.basename(outDir)}.skllz-previous`);
+  cpSync(outDir, previous, { recursive: true });
+  rmSync(path.join(outDir, "tools", "gepa", "node_modules"), { recursive: true });
+  const applied = await skllz("apply");
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.ok(existsSync(installed("tools/gepa")));
+  assert.ok(!existsSync(previous));
 });

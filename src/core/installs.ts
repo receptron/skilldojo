@@ -28,3 +28,6 @@ export const installLines = (plan: InstallPlan): string[] => [
       `${shown(dir)}: package.json or its lockfile changed, so its installed dependencies were removed; install them again`,
   ),
 ];
+
+export const carryFailedLine = (dir: string, reason: string): string =>
+  `${shown(dir)}: could not keep its installed dependencies (${reason}); install them again`;

@@ -16,7 +16,10 @@ go with it, on every apply — even one with nothing changed.
 - `src/io/installs.ts`: find `node_modules` folders in the previous plugin (not inside another
   `node_modules` or `.git`), fingerprint `package.json` + lockfiles, move kept ones across.
 - `src/io/output.ts`: after the swap and before the previous folder is removed, carry the installs.
-  A failure to carry is reported, never fails the apply: the plugin itself was written.
+  Recovery from an apply interrupted after its swap carries them too before removing the previous
+  folder. Each install is moved on its own: one that cannot be moved is reported by folder and lost
+  (as before this fix), and never stops the others or fails the apply — the plugin is already written.
+- A `node_modules` that is a symbolic link is carried as the link.
 - `apply` prints the result lines.
 
 ## Decisions
