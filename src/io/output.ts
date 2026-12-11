@@ -6,6 +6,7 @@ import { SkllzError, errorMessage } from "../errors.ts";
 import { hashFile, pathExists, writeJsonAtomic } from "./files.ts";
 import { moveOwned, readOwner, removeOwned } from "./owned.ts";
 import { gitWorkTree } from "./git.ts";
+import { carryInstalls } from "./installs.ts";
 
 const nearestExisting = async (target: string): Promise<string> => {
   const parent = path.dirname(target);
@@ -56,8 +57,9 @@ export const recoverOutput = async (outDir: string): Promise<string[]> => {
   if (current.kind === "foreign")
     throw new SkllzError(`${outDir} exists and was not written by skllz; refusing to replace it`);
   if (current.kind === "ours") {
+    const lines = await carryInstalls(previous, outDir);
     await removeOwned(previous);
-    return [];
+    return lines;
   }
   await moveOwned(previous, outDir);
   return [`restored ${outDir} from an apply that was interrupted`];
@@ -75,17 +77,23 @@ const build = async (staging: string, plugin: string, planned: Writable, rootOf:
   await writeJsonAtomic(path.join(staging, ".claude-plugin", "plugin.json"), pluginManifest(plugin));
 };
 
-const swapInto = async (staging: string, outDir: string): Promise<void> => {
+const swapInto = async (staging: string, outDir: string): Promise<string[]> => {
   const previous = sibling(outDir, "previous");
   const existed = (await readOwner(outDir)).kind !== "absent";
-  if (existed) await moveOwned(outDir, previous);
+  if (!existed) {
+    await moveOwned(staging, outDir);
+    return [];
+  }
+  await moveOwned(outDir, previous);
   try {
     await moveOwned(staging, outDir);
   } catch (error) {
-    if (existed) await moveOwned(previous, outDir);
+    await moveOwned(previous, outDir);
     throw error;
   }
-  if (existed) await removeOwned(previous);
+  const lines = await carryInstalls(previous, outDir);
+  await removeOwned(previous);
+  return lines;
 };
 
 const discardStaging = (staging: string): Promise<void> => removeOwned(staging).catch(() => undefined);
@@ -95,11 +103,11 @@ export const writeOutput = async (
   plugin: string,
   planned: Writable,
   rootOf: (source: string) => string,
-): Promise<void> => {
+): Promise<string[]> => {
   const staging = sibling(outDir, "staging");
   try {
     await build(staging, plugin, planned, rootOf);
-    await swapInto(staging, outDir);
+    return await swapInto(staging, outDir);
   } catch (error) {
     await discardStaging(staging);
     throw new SkllzError(`cannot write the plugin to ${outDir}: ${errorMessage(error)}`);
